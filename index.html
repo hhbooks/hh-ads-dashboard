@@ -3468,6 +3468,23 @@
       <div id="dcs-log" class="drive-log"></div>
       <div id="dcs-body"></div>
     </div>
+
+    <div class="card" id="dcr-root">
+      <div class="card-title"><span class="dot"></span> Nối Tiếp Chương Trình Giảm Giá Sắp Hết Hạn (tự động qua SetTon)</div>
+      <p class="vcs-note">Mỗi sáng khoảng <b>8h</b>, SetTon quét các chương trình <b>Giảm giá của Shop</b> đang chạy. Chương trình nào <b>hết hạn trong hôm nay</b> sẽ được báo <b>1 tin</b> vào nhóm <b>ChatBot AI</b>, rồi tự tạo chương trình nối tiếp: cùng tên, cùng sản phẩm, giữ nguyên giá khuyến mãi, tồn KM và giới hạn mua; bắt đầu ngay sau lúc chương trình cũ hết, dài <b id="dcr-days">120</b> ngày; kết quả báo lại nhóm và ghi vào tab "Giảm giá - Nhật ký". Nút <b>Nối tiếp ngay</b> làm sớm cho một chương trình (chỉ báo kết quả vào nhóm).</p>
+      <div class="vcs-toolbar">
+        <button class="sw-upload-btn" id="dcr-load-btn" onclick="dcrLoad()">🔄 Tải trạng thái</button>
+        <select id="dcr-f" class="vcs-select" onchange="dcrSetFilter(this.value)">
+          <option value="soon">Sắp hết hạn (≤ 30 ngày) hoặc chưa nối</option>
+          <option value="all">Tất cả chương trình đang chạy</option>
+          <option value="done">Đã nối tiếp</option>
+        </select>
+        <button class="sw-btn-sm neutral" id="dcr-sch-btn" onclick="dcrToggleSchedule()">⏰ Lịch tự động</button>
+        <span id="dcr-status" class="vcs-status">Chưa tải dữ liệu.</span>
+      </div>
+      <div id="dcr-log" class="drive-log"></div>
+      <div id="dcr-body"></div>
+    </div>
     <div id="dcs-modal" class="vcs-modal" style="display:none" onclick="if(event.target===this)dcsCloseModal()"></div>
 
     <div class="card">
@@ -28995,7 +29012,7 @@ function vcsClearLog() { const el = document.getElementById('vcs-log'); if (el) 
 function vcsStatus(t) { const el = document.getElementById('vcs-status'); if (el) el.textContent = t; }
 // SetTon: link Web App nhúng sẵn (không phải bí mật). Các lệnh ĐỌC không cần mã DASH_KEY nên ai mở trang cũng xem được; lệnh GHI (đổi giá, gỡ, tạo/đẩy voucher) hỏi DASH_KEY 1 lần rồi nhớ trên trình duyệt đó.
 const SETTON_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycbzSvPg362RxlM_P1-hpS_g9Vqm5TqQNnuX1gu06g2hN79D-j5UUHdbhV1GfdYwZLeyM/exec';
-const SETTON_READ_ACTIONS = /^(dc_(programs|items|skus)|voucher_state)$/;
+const SETTON_READ_ACTIONS = /^(dc_(programs|items|skus|renew_state)|voucher_state)$/;
 function vcsCfg() {
   try { const c = JSON.parse(localStorage.getItem(VCS_CFG_KEY) || '{}') || {}; return { url: c.url || SETTON_URL_DEFAULT, key: c.key || '' }; } catch (e) { return { url: SETTON_URL_DEFAULT, key: '' }; }
 }
@@ -29307,6 +29324,29 @@ async function vcsPush() {
   .dcs-confirm-table th, .dcs-confirm-table td { border:1px solid #e2e8f0; padding:6px 8px; text-align:left; }
   .dcs-confirm-table th { background:#edf2f8; }
   .dcs-confirm-table td.n { text-align:center; white-space:nowrap; }
+  /* Nối tiếp chương trình giảm giá (30/11/2026): chỉ dùng #dcr-root / .dcr-* */
+  #dcr-root { min-width:0; max-width:100%; margin-bottom:18px; }
+  #dcr-root .kpi-card { background:linear-gradient(135deg,#1b2a4e,#2b4a8f); border:none; border-top:3px solid #93c5fd; border-radius:18px; box-shadow:0 6px 24px rgba(27,42,78,.14); --text:#fff; --text2:#dbe4f3; }
+  #dcr-root .kpi-card.green { border-top-color:#86efac; }
+  #dcr-root .kpi-card.orange { border-top-color:#fdba74; }
+  #dcr-root .kpi-card.red { border-top-color:#fca5a5; }
+  #dcr-root .kpi-value { font-size:28px; }
+  #dcr-root .kpi-grid { grid-template-columns:repeat(4,1fr); }
+  @media (max-width:1000px) { #dcr-root .kpi-grid { grid-template-columns:repeat(2,1fr); } }
+  #dcr-root .vcs-note { font-size:13px; color:var(--text2); line-height:1.7; margin:0 0 14px; }
+  #dcr-root .vcs-toolbar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  #dcr-root .vcs-status { font-size:13px; color:var(--text2); }
+  #dcr-root .vcs-select { border:1px solid var(--gray3); border-radius:8px; padding:8px 12px; font-size:14px; background:#fff; color:var(--text); box-sizing:border-box; max-width:100%; }
+  #dcr-root .vcs-table { table-layout:fixed; min-width:900px; }
+  #dcr-root .vcs-table th, #dcr-root .vcs-table td { white-space:normal; overflow-wrap:anywhere; word-break:break-word; }
+  #dcr-root .vcs-table th:nth-child(1) { width:15%; }
+  #dcr-root .vcs-table th:nth-child(2) { width:20%; }
+  #dcr-root .vcs-table th:nth-child(3) { width:13%; }
+  #dcr-root .vcs-table th:nth-child(4) { width:8%; }
+  #dcr-root .vcs-table th:nth-child(5) { width:19%; }
+  #dcr-root .vcs-table th:nth-child(6) { width:14%; }
+  #dcr-root .vcs-table th:nth-child(7) { width:11%; }
+  #dcr-root .vcs-table td .vcs-chip { white-space:normal; display:inline-block; line-height:1.3; }
 </style>
 <script>
 // ══ GIẢM GIÁ CỦA SHOP — đọc trực tiếp từ Shopee (SetTon action dc_*), so với SKU Tổng, sửa giá ngay trên dashboard ══
@@ -29351,7 +29391,7 @@ async function dcsApi(action, extra) {
   if (!cfg) throw new Error('Chưa nhập mã DASH_KEY nên chưa ghi được.');
   let j, lastErr = null;
   // Chỉ các lệnh ĐỌC mới tự gọi lại khi lỗi mạng (Apps Script thỉnh thoảng từ chối bớt khi nhiều yêu cầu cùng lúc). Lệnh GHI (dc_update*) không bao giờ tự gọi lại.
-  const tries = /^dc_(programs|items|skus)$/.test(action) ? 4 : 1;
+  const tries = /^dc_(programs|items|skus|renew_state)$/.test(action) ? 4 : 1;
   for (let t = 0; t < tries; t++) {
     try {
       const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action: action, key: cfg.key }, extra || {})) });
@@ -29368,7 +29408,7 @@ async function dcsApi(action, extra) {
 }
 const dcsMoney = n => (n == null || n === '' || isNaN(n)) ? '—' : Number(n).toLocaleString('vi-VN');
 
-function dcsInit() { if (!DCS.loaded) dcsRender(); }
+function dcsInit() { if (!DCS.loaded) dcsRender(); if (typeof dcrInit === 'function') dcrInit(); }
 
 // Chạy tối đa n tác vụ song song, giữ thứ tự báo tiến độ.
 async function dcsPool(items, n, fn) {
@@ -29849,6 +29889,129 @@ async function dcsConfirmPushOrig() {
     dcsLog('🏁 Xong: ' + ok + ' giá gốc đã đổi, ' + bad + ' dòng không đổi. Kiểm tra lại trên Shopee Seller Centre (mục Chương trình Của Shop) và xem lại mục "Chỉ lỗi giá".', bad ? 'warn' : 'ok');
     dcsStatus(bad ? '⚠ Có dòng không đổi được — xem nhật ký' : '✅ Đã đổi giá gốc ' + new Date().toLocaleTimeString('vi-VN'));
   } finally { dcsBusy(false); dcsRender(); }
+}
+
+// ══ NỐI TIẾP CHƯƠNG TRÌNH GIẢM GIÁ SẮP HẾT HẠN (30/11/2026) — trạng thái đọc từ SetTon (dc_renew_state, không cần key); tạo nối tiếp / bật tắt lịch cần DASH_KEY ══
+const DCR = { busy: false, loaded: false, rows: [], schedule: null, chatSaved: false, days: 120, f: 'soon' };
+function dcrLog(msg, type) {
+  const el = document.getElementById('dcr-log'); if (!el) return;
+  el.classList.add('visible');
+  const line = document.createElement('div'); line.textContent = '[' + new Date().toLocaleTimeString('vi-VN') + '] ' + msg;
+  if (type === 'err') line.style.color = 'var(--red)'; else if (type === 'ok') line.style.color = 'var(--green)'; else if (type === 'warn') line.style.color = 'var(--orange)';
+  el.appendChild(line); el.scrollTop = el.scrollHeight;
+}
+function dcrStatus(t) { const el = document.getElementById('dcr-status'); if (el) el.textContent = t; }
+function dcrBusy(b) {
+  DCR.busy = b;
+  ['dcr-load-btn', 'dcr-sch-btn'].forEach(id => { const el = document.getElementById(id); if (el) { el.disabled = b; el.style.opacity = b ? .6 : ''; } });
+}
+function dcrInit() { if (!DCR.loaded && !DCR.busy) dcrLoad(); else dcrRender(); }
+function dcrSetFilter(v) { DCR.f = v; dcrRender(); }
+
+async function dcrLoad(silent) {
+  if (DCR.busy) return;
+  dcrBusy(true);
+  if (!silent) { const el = document.getElementById('dcr-log'); if (el) el.innerHTML = ''; }
+  dcrStatus('⏳ Đang đọc chương trình từ Shopee...');
+  try {
+    const j = await dcsApi('dc_renew_state');
+    DCR.rows = j.rows || []; DCR.schedule = j.schedule; DCR.chatSaved = !!j.chatSaved; DCR.days = j.days || 120; DCR.loaded = true;
+    (j.errors || []).forEach(e => dcrLog('⚠ ' + e, 'warn'));
+    dcrStatus('Đã tải lúc ' + new Date().toLocaleTimeString('vi-VN'));
+  } catch (e) { dcrLog('❌ ' + e.message, 'err'); dcrStatus('❌ Chưa tải được — bấm "Tải trạng thái" để thử lại'); }
+  finally { dcrBusy(false); dcrRender(); }
+}
+
+const DCR_DONE = new Set(['done', 'skipped', 'has-next']);
+const dcrDaysTxt = d => d <= 0 ? 'Hôm nay' : d + ' ngày';
+function dcrChip(r) {
+  switch (r.state) {
+    case 'done': return '<span class="vcs-chip ok">Đã nối tiếp</span>';
+    case 'skipped': return '<span class="vcs-chip ok">Đã có bản nối tiếp</span><div class="vcs-sub">Bot bỏ qua, không tạo thêm</div>';
+    case 'has-next': return '<span class="vcs-chip ok">Đã có chương trình nối tiếp</span>';
+    case 'partial': return '<span class="vcs-chip err">Tạo dở dang</span><div class="vcs-sub">Bấm Nối tiếp ngay để thêm nốt các dòng còn thiếu</div>';
+    case 'due': return '<span class="vcs-chip wait">Hết hạn hôm nay — chưa nối</span>';
+    default: return '<span class="vcs-chip soon">Chưa đến hạn</span>';
+  }
+}
+function dcrRender() {
+  const body = document.getElementById('dcr-body'); if (!body) return;
+  const dEl = document.getElementById('dcr-days'); if (dEl) dEl.textContent = DCR.days;
+  const sb = document.getElementById('dcr-sch-btn'); if (sb) sb.textContent = DCR.schedule === true ? '⏸ Tắt lịch tự động' : '⏰ Bật lịch tự động';
+  if (!DCR.loaded) { body.innerHTML = '<div class="vcs-empty">' + (DCR.busy ? 'Đang đọc chương trình từ Shopee...' : 'Bấm "Tải trạng thái" để xem các chương trình sắp hết hạn và việc nối tiếp.') + '</div>'; return; }
+  const rows = DCR.rows;
+  const open = rows.filter(r => !DCR_DONE.has(r.state));
+  const soon7 = open.filter(r => r.daysLeft <= 7).length;
+  const kpi = (cls, label, val, sub) => `<div class="kpi-card ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+  const sch = DCR.schedule;
+  let h = '<div class="kpi-grid" style="margin-bottom:6px">'
+    + kpi('navy', 'Đang chạy', rows.length.toLocaleString('vi-VN'), 'Chương trình Giảm giá của Shop đang diễn ra')
+    + kpi(soon7 ? 'red' : 'green', 'Hết hạn trong 7 ngày', soon7.toLocaleString('vi-VN'), 'Chưa có chương trình nối tiếp')
+    + kpi('green', 'Đã nối tiếp', (rows.length - open.length).toLocaleString('vi-VN'), 'Đã có chương trình sắp diễn ra ngay sau')
+    + kpi(sch === true ? 'green' : 'orange', 'Lịch tự động', sch === true ? 'Bật' : (sch === false ? 'Tắt' : '—'), sch === true ? 'Chạy mỗi sáng khoảng 8h' : (sch === false ? 'Bấm "Bật lịch tự động" để bot tự nối tiếp' : 'Không đọc được trạng thái lịch'))
+    + '</div>';
+  if (!DCR.chatSaved) h += '<div class="vcs-note" style="color:var(--red);margin-top:8px">⚠ SetTon chưa lưu nhóm nhận tin "ChatBot AI" — chưa gửi được thông báo.</div>';
+  let list = rows;
+  if (DCR.f === 'soon') list = rows.filter(r => !DCR_DONE.has(r.state) && (r.state !== 'soon' || r.daysLeft <= 30));
+  else if (DCR.f === 'done') list = rows.filter(r => DCR_DONE.has(r.state));
+  h += '<div class="vcs-section"><div class="vcs-section-sub">Hiện ' + list.length.toLocaleString('vi-VN') + '/' + rows.length.toLocaleString('vi-VN') + ' chương trình, sắp hết hạn xếp trước. Chương trình mới bắt đầu ngay sau lúc chương trình cũ hết và dài ' + DCR.days + ' ngày.</div>';
+  if (!list.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Không có chương trình nào khớp bộ lọc.</div></div>';
+  else {
+    h += '<div class="vcs-wrap"><table class="vcs-table"><thead><tr><th class="vcs-l">Shop</th><th class="vcs-l">Chương trình</th><th>Hết hạn</th><th>Còn lại</th><th>Chương trình nối tiếp</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>';
+    list.forEach(r => {
+      const next = r.next
+        ? `ID ${vcsEsc(r.next.id)}<div class="vcs-sub">${vcsEsc(r.next.start)} → ${vcsEsc(r.next.end)}</div>`
+        : (r.newId ? `ID ${vcsEsc(r.newId)}` : `<span class="vcs-sub" style="margin:0">Dự kiến: ${vcsEsc(r.plan.start)} → ${vcsEsc(r.plan.end)}</span>`);
+      const can = !DCR_DONE.has(r.state);
+      const act = can ? `<button class="sw-btn-sm neutral" data-k="${vcsEsc(r.shopId + '|' + r.id)}" onclick="dcrRun(this.dataset.k)">⏭ Nối tiếp ngay</button>` : '—';
+      h += `<tr><td class="vcs-l"><b>${vcsEsc(r.shopName)}</b></td><td class="vcs-l"><b>${vcsEsc(r.name)}</b><div class="vcs-sub">ID ${vcsEsc(r.id)}</div></td><td>${vcsEsc(r.end)}</td><td><b>${dcrDaysTxt(r.daysLeft)}</b></td><td>${next}</td><td>${dcrChip(r)}</td><td>${act}</td></tr>`;
+    });
+    h += '</tbody></table></div>';
+  }
+  h += '</div>';
+  body.innerHTML = h;
+}
+
+async function dcrRun(k) {
+  if (DCR.busy) return;
+  const r = DCR.rows.find(x => x.shopId + '|' + x.id === k); if (!r) return;
+  const msg = 'Nối tiếp chương trình "' + r.name + '" của ' + r.shopName + '?\n\n'
+    + '• Chương trình cũ hết hạn: ' + r.end + '\n'
+    + '• Chương trình mới (cùng tên): ' + r.plan.start + ' → ' + r.plan.end + ' (' + DCR.days + ' ngày)\n'
+    + '• Giữ nguyên sản phẩm, giá khuyến mãi, tồn KM và giới hạn mua\n'
+    + '• Kết quả được báo vào nhóm ChatBot AI và ghi tab "Giảm giá - Nhật ký"\n\n'
+    + (r.state === 'partial' ? 'Chương trình nối tiếp đã được tạo trước đó (ID ' + r.newId + '); chỉ thêm nốt các dòng còn thiếu.\n\n' : '')
+    + 'Chương trình mới nằm ở mục "Sắp diễn ra" trên Shopee; muốn hủy phải xóa tay trên Seller Centre.';
+  if (!confirm(msg)) return;
+  dcrBusy(true);
+  dcrStatus('⏳ Đang tạo chương trình nối tiếp (có thể mất 1–2 phút, đừng đóng trang)...');
+  dcrLog('Bắt đầu nối tiếp "' + r.name + '" (' + r.shopName + ')...');
+  try {
+    const j = await dcsApi('dc_renew_run', { shopId: r.shopId, discountId: r.id });
+    (j.results || []).forEach(x => dcrLog(x.line, (x.error || x.fails || x.priceDiff || x.stockDiff || x.have < x.total) ? 'warn' : 'ok'));
+    (j.skipped || []).forEach(x => dcrLog('Đã có chương trình cùng tên bắt đầu ngay sau (ID ' + x.succId + ', ' + x.succStart + ') — không tạo thêm.', 'warn'));
+    if (j.note) dcrLog(j.note, 'warn');
+    if (!j.chatSaved) dcrLog('⚠ SetTon chưa lưu nhóm nhận tin nên chưa báo vào nhóm.', 'warn');
+    try { localStorage.setItem('h2_dcr_first_ok', '1'); } catch (e) { }
+  } catch (e) { dcrLog('❌ ' + e.message, 'err'); }
+  finally { dcrBusy(false); }
+  await dcrLoad(true);
+}
+
+async function dcrToggleSchedule() {
+  if (DCR.busy) return;
+  const on = DCR.schedule === true;
+  const msg = on
+    ? 'Tắt lịch tự nối tiếp?\n\nBot sẽ không còn tự nhắc và tự tạo chương trình nối tiếp nữa; chương trình hết hạn sẽ bị ngắt nếu không làm tay.'
+    : 'Bật lịch tự động?\n\nTừ giờ, mỗi sáng khoảng 8h SetTon sẽ:\n• Gửi 1 tin vào nhóm ChatBot AI cho chương trình hết hạn trong ngày\n• Tự tạo chương trình nối tiếp ' + DCR.days + ' ngày (giữ nguyên sản phẩm, giá, giới hạn)\n• Báo kết quả lại nhóm\n\nCó thể tắt lại bất cứ lúc nào tại đây.';
+  if (!confirm(msg)) return;
+  dcrBusy(true);
+  try {
+    const j = await dcsApi('dc_renew_schedule', { on: !on });
+    DCR.schedule = j.schedule;
+    dcrLog(j.schedule === true ? '✅ Đã bật lịch: mỗi sáng khoảng 8h (giờ Việt Nam).' : '⏸ Đã tắt lịch tự nối tiếp.', j.schedule === true ? 'ok' : 'warn');
+  } catch (e) { dcrLog('❌ ' + e.message, 'err'); }
+  finally { dcrBusy(false); dcrRender(); }
 }
 </script>
 <!-- GIAM-GIA-CUA-SHOP-END -->
