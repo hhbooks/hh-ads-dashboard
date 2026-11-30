@@ -3457,6 +3457,7 @@
           <option value="origwrong">Chỉ lỗi giá gốc</option>
           <option value="all">Tất cả trạng thái</option>
           <option value="ok">Đúng giá</option>
+          <option value="origlow">Giá đúng ≥ giá gốc</option>
           <option value="missing">Thiếu dữ liệu</option>
         </select>
         <input type="search" id="dcs-q" placeholder="🔍 Tìm tên sản phẩm hoặc SKU..." oninput="dcsSetFilter('q',this.value)">
@@ -29263,8 +29264,9 @@ async function vcsPush() {
   #dcs-root .kpi-card.orange { border-top-color:#fdba74; }
   #dcs-root .kpi-card.red { border-top-color:#fca5a5; }
   #dcs-root .kpi-value { font-size:28px; }
-  #dcs-root .kpi-grid { grid-template-columns:repeat(5,1fr); }
-  @media (max-width:1100px) { #dcs-root .kpi-grid { grid-template-columns:repeat(2,1fr); } }
+  #dcs-root .kpi-grid { grid-template-columns:repeat(6,1fr); }
+  @media (max-width:1300px) { #dcs-root .kpi-grid { grid-template-columns:repeat(3,1fr); } }
+  @media (max-width:700px) { #dcs-root .kpi-grid { grid-template-columns:repeat(2,1fr); } }
   #dcs-root .vcs-note { font-size:13px; color:var(--text2); line-height:1.7; margin:0 0 14px; }
   #dcs-root .vcs-toolbar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
   #dcs-root .vcs-status { font-size:13px; color:var(--text2); }
@@ -29528,7 +29530,8 @@ function dcsFiltered() {
       const ok = dcsOKey(r); if (seen.has(ok)) return false; seen.add(ok);
     } else if (DCS.f.st === 'wrong' && r.status !== 'wrong') return false;
     if (DCS.f.st === 'ok' && r.status !== 'ok') return false;
-    if (DCS.f.st === 'missing' && !['missing-price', 'unmatched', 'unlinked', 'orig-low'].includes(r.status)) return false;
+    if (DCS.f.st === 'missing' && !['missing-price', 'unmatched', 'unlinked'].includes(r.status)) return false;
+    if (DCS.f.st === 'origlow' && r.status !== 'orig-low') return false;
     if (q && !((r.name || '') + ' ' + (r.modelName || '') + ' ' + (r.sku || '') + ' ' + (r.skuLabel || '')).toLowerCase().includes(q)) return false;
     return true;
   });
@@ -29557,7 +29560,7 @@ function dcsSelKey(r) { return dcsOrigMode() ? dcsOKey(r) : r.key; }
 const DCS_CHIP = {
   ok: '<span class="vcs-chip ok">Đúng giá</span>',
   wrong: '<span class="vcs-chip err">Lỗi giá</span>',
-  'orig-low': '<span class="vcs-chip wait" title="Giá SKU Tổng cao hơn hoặc bằng giá gốc đang niêm yết — Shopee không cho giá khuyến mãi ≥ giá gốc. Hãy sửa giá gốc sản phẩm trước.">Giá gốc thấp hơn</span>',
+  'orig-low': '<span class="vcs-chip wait" title="Giá SKU Tổng cao hơn hoặc bằng giá gốc đang niêm yết — Shopee không cho giá khuyến mãi ≥ giá gốc. Hãy sửa giá gốc sản phẩm trước.">Giá đúng ≥ giá gốc</span>',
   'missing-price': '<span class="vcs-chip wait">Thiếu giá SKU Tổng</span>',
   unmatched: '<span class="vcs-chip wait">Không thấy mã</span>',
   unlinked: '<span class="vcs-chip wait" title="Sản phẩm có nhiều SKU nhưng phân loại này chưa liên kết trong Salework">Chưa liên kết</span>',
@@ -29570,7 +29573,7 @@ function dcsRender() {
   const om = dcsOrigMode();
   const base = dcsBaseRows();
   const cnt = k => base.filter(r => r.status === k).length;
-  const miss = base.filter(r => ['missing-price', 'unmatched', 'unlinked', 'orig-low'].includes(r.status)).length;
+  const miss = base.filter(r => ['missing-price', 'unmatched', 'unlinked'].includes(r.status)).length;
   const origBad = new Set(base.filter(r => r.origStatus === 'wrong').map(dcsOKey)).size;
   const kpi = (cls, label, val, sub) => `<div class="kpi-card ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
   let h = '<div class="kpi-grid" style="margin-bottom:6px">'
@@ -29578,7 +29581,8 @@ function dcsRender() {
     + kpi('red', 'Lỗi giá', cnt('wrong').toLocaleString('vi-VN'), 'Giá khuyến mãi khác giá SKU Tổng')
     + kpi('red', 'Lỗi giá gốc', origBad.toLocaleString('vi-VN'), 'Giá gốc khác Giá Bìa SKU Tổng')
     + kpi('green', 'Đúng giá', cnt('ok').toLocaleString('vi-VN'), 'Khớp giá SKU Tổng')
-    + kpi('orange', 'Thiếu dữ liệu', miss.toLocaleString('vi-VN'), 'Không so được hoặc không áp dụng được')
+    + kpi('orange', 'Giá đúng ≥ giá gốc', cnt('orig-low').toLocaleString('vi-VN'), 'Đủ dữ liệu, nhưng giá SKU Tổng không thấp hơn giá gốc nên chưa áp dụng được')
+    + kpi('orange', 'Thiếu dữ liệu', miss.toLocaleString('vi-VN'), 'Không thấy mã hoặc thiếu giá trong SKU Tổng')
     + '</div>';
   const rows = dcsFiltered();
   const shown = rows.slice(0, DCS.limit);
