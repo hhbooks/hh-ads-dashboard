@@ -3458,6 +3458,7 @@
           <option value="all">Tất cả trạng thái</option>
           <option value="ok">Đúng giá</option>
           <option value="origlow">Giá đúng ≥ giá gốc</option>
+          <option value="rmall">Chọn dòng để gỡ khỏi chương trình</option>
           <option value="missing">Thiếu dữ liệu</option>
         </select>
         <input type="search" id="dcs-q" placeholder="🔍 Tìm tên sản phẩm hoặc SKU..." oninput="dcsSetFilter('q',this.value)">
@@ -29305,7 +29306,13 @@ const DCS_FIRST_KEY = 'h2_dcs_first_write_ok';
 const DCS_FIRST_KEY_O = 'h2_dcs_first_orig_write_ok';
 const DCS_FIRST_KEY_R = 'h2_dcs_first_remove_ok';
 const dcsOrigMode = () => DCS.f.st === 'origwrong';
-const dcsRemMode = () => DCS.f.st === 'origlow';
+const dcsRemMode = () => DCS.f.st === 'origlow' || DCS.f.st === 'rmall';
+// Dòng được phép tick để gỡ: bộ lọc "Giá đúng ≥ giá gốc" chỉ cho dòng orig-low; bộ lọc "Chọn dòng để gỡ" cho mọi dòng đang có trong chương trình.
+const dcsRemOk = r => DCS.f.st === 'rmall' ? true : r.status === 'orig-low';
+// Việt hóa lỗi Shopee hay gặp.
+function dcsViMsg(t) {
+  return String(t == null ? '' : t).replace(/The difference between the maximum price and the minimum price in one item is too large.?/i, 'Chênh lệch giữa giá KM cao nhất và thấp nhất trong cùng một sản phẩm quá lớn (Shopee chỉ cho tối đa khoảng 5 lần). Cách xử lý: gỡ phân loại có giá KM rất thấp khỏi chương trình (bộ lọc "Chọn dòng để gỡ khỏi chương trình") rồi đổi giá lại.');
+}
 // Mã SKU Tổng mà giá (Giá Bán / Giá Bìa) ĐÃ là giá cả combo: 'Số lượng combo' trong MAP SW chỉ để trừ tồn, không nhân vào giá.
 // Căn cứ: giá đang chạy trên Shopee của các mã này bằng đúng giá SKU Tổng × 1 (anh Tân xác nhận VS1036-KM-01 ngày 30/11/2026). Thêm/bớt mã tại đây.
 const DCS_NO_MULT = new Set(['VS1036-KM-01', 'S600PRO-XDN-01', 'S600PRO-CA-01', 'S600PRO-HON-01', 'S600PRO-TIN-01', 'S600PRO-VAN-01', 'S600PRO-VAD-01', 'S600PRO-XD-01', 'S600PRO-XL-01', 'S600PRO-XLN-01']);
@@ -29540,6 +29547,7 @@ function dcsFiltered() {
     if (DCS.f.st === 'ok' && r.status !== 'ok') return false;
     if (DCS.f.st === 'missing' && !['missing-price', 'unmatched', 'unlinked'].includes(r.status)) return false;
     if (DCS.f.st === 'origlow' && r.status !== 'orig-low') return false;
+    if (DCS.f.st === 'rmall' && r.promo == null) return false;
     if (q && !((r.name || '') + ' ' + (r.modelName || '') + ' ' + (r.sku || '') + ' ' + (r.skuLabel || '')).toLowerCase().includes(q)) return false;
     return true;
   });
@@ -29561,7 +29569,7 @@ function dcsPromoAfter(r) { const np = dcsNewOrig(r); return (r.proposed != null
 function dcsProgsOf(r) { const k = dcsOKey(r), s = new Set(); DCS.rows.forEach(y => { if (dcsOKey(y) === k) s.add(String(y.progId)); }); return Array.from(s); }
 function dcsOrigChangeable(r) { const p = dcsNewOrig(r); return p != null && p > 0 && Number(p) !== Number(r.orig); }
 // Chế độ hiện tại: dòng nào có thể tick/đổi.
-function dcsCan(r) { return dcsRemMode() ? r.status === 'orig-low' : (dcsOrigMode() ? dcsOrigChangeable(r) : dcsChangeable(r)); }
+function dcsCan(r) { return dcsRemMode() ? dcsRemOk(r) : (dcsOrigMode() ? dcsOrigChangeable(r) : dcsChangeable(r)); }
 function dcsSelSet() { return dcsRemMode() ? DCS.selR : (dcsOrigMode() ? DCS.selO : DCS.sel); }
 function dcsSelKey(r) { return dcsOrigMode() ? dcsOKey(r) : r.key; }
 
@@ -29599,7 +29607,7 @@ function dcsRender() {
   const allOn = canList.length && canList.every(r => sel.has(dcsSelKey(r)));
   const progCount = {}; if (om) DCS.rows.forEach(r => { const k = dcsOKey(r); progCount[k] = (progCount[k] || 0) + 1; });
   h += '<div class="vcs-section"><div class="vcs-section-sub">Hiện ' + shown.length.toLocaleString('vi-VN') + '/' + rows.length.toLocaleString('vi-VN') + ' dòng. '
-    + (dcsRemMode() ? 'Các dòng này có giá SKU Tổng không thấp hơn giá gốc nên không có giá khuyến mãi để áp dụng. Tick dòng cần <b>gỡ khỏi chương trình</b> rồi bấm nút bên dưới; giá KM, tồn KM và giới hạn mua cũ được ghi vào tab "Giảm giá - Nhật ký" để thêm lại tay khi cần. Giá gốc sản phẩm không bị đổi.'
+    + (DCS.f.st === 'rmall' ? 'Hiện mọi dòng đang có trong chương trình. Tick đúng dòng cần <b>gỡ khỏi chương trình</b> (ví dụ phân loại có giá KM quá thấp làm Shopee chặn đổi giá các phân loại khác) rồi bấm nút bên dưới; giá KM, tồn KM và giới hạn mua cũ được ghi vào tab "Giảm giá - Nhật ký". Giá gốc sản phẩm không bị đổi.' : dcsRemMode() ? 'Các dòng này có giá SKU Tổng không thấp hơn giá gốc nên không có giá khuyến mãi để áp dụng. Tick dòng cần <b>gỡ khỏi chương trình</b> rồi bấm nút bên dưới; giá KM, tồn KM và giới hạn mua cũ được ghi vào tab "Giảm giá - Nhật ký" để thêm lại tay khi cần. Giá gốc sản phẩm không bị đổi.'
     : om ? 'Giá gốc là giá niêm yết của sản phẩm/phân loại, đúng bằng <b>Giá Bìa</b> SKU Tổng. Sửa ô "Giá gốc mới" hoặc để giá Bìa SKU Tổng, tick các dòng cần đổi rồi bấm "Đổi giá gốc lên Shopee". Mỗi sản phẩm chỉ hiện một dòng dù nằm trong nhiều chương trình.'
       : 'Sửa ô "Giá mới" hoặc để giá SKU Tổng, tick các dòng cần đổi rồi bấm "Đổi giá lên Shopee".') + '</div>';
   if (!rows.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Không có dòng nào khớp bộ lọc.</div></div>';
@@ -29640,7 +29648,7 @@ function dcsRender() {
 function dcsMore() { DCS.limit += 200; dcsRender(); }
 // Các dòng đã tick và đổi được ở chế độ hiện tại (chế độ giá gốc: mỗi sản phẩm/phân loại tính 1 lần).
 function dcsSelRows() {
-  if (dcsRemMode()) return DCS.rows.filter(r => DCS.selR.has(r.key) && r.status === 'orig-low');
+  if (dcsRemMode()) return DCS.rows.filter(r => DCS.selR.has(r.key) && dcsRemOk(r));
   if (!dcsOrigMode()) return DCS.rows.filter(r => DCS.sel.has(r.key) && dcsChangeable(r));
   const seen = new Set(), out = [];
   DCS.rows.forEach(r => { const k = dcsOKey(r); if (!seen.has(k) && DCS.selO.has(k) && dcsOrigChangeable(r)) { seen.add(k); out.push(r); } });
@@ -29741,11 +29749,11 @@ async function dcsConfirmPush() {
           const r = part[x.idx];
           const label = r.name + (r.modelName ? ' — ' + r.modelName : '');
           if (x.ok) {
-            ok++; dcsLog('✅ ' + label + ': ' + x.text, /CHÚ Ý/.test(x.text) ? 'warn' : 'ok');
+            ok++; dcsLog('✅ ' + label + ': ' + dcsViMsg(x.text), /CHÚ Ý/.test(x.text) ? 'warn' : 'ok');
             if (!x.text.startsWith('Giá đã đúng')) { r.promo = x.newPrice; }
             delete DCS.edit[r.key]; DCS.sel.delete(r.key); dcsSetStatus(r);
             try { localStorage.setItem(DCS_FIRST_KEY, '1'); } catch (e) { }
-          } else { bad++; dcsLog('❌ ' + label + ': ' + x.text, 'err'); }
+          } else { bad++; dcsLog('❌ ' + label + ': ' + dcsViMsg(x.text), 'err'); }
         });
       }
     }
@@ -29756,7 +29764,7 @@ async function dcsConfirmPush() {
 // Gỡ dòng "Giá đúng ≥ giá gốc" khỏi chương trình (SetTon dc_remove), theo từng chương trình, 20 dòng/lần.
 async function dcsConfirmRemove() {
   const keys = DCS._pendingR || []; dcsCloseModal();
-  const list = DCS.rows.filter(r => keys.includes(r.key) && r.status === 'orig-low');
+  const list = DCS.rows.filter(r => keys.includes(r.key) && r.promo != null);
   if (!list.length || DCS.busy) return;
   dcsBusy(true);
   let ok = 0, bad = 0;
@@ -29780,7 +29788,7 @@ async function dcsConfirmRemove() {
             DCS.selR.delete(r.key);
             const at = DCS.rows.indexOf(r); if (at >= 0) DCS.rows.splice(at, 1);
             try { localStorage.setItem(DCS_FIRST_KEY_R, '1'); } catch (e) { }
-          } else { bad++; dcsLog('❌ ' + label + ': ' + x.text, 'err'); }
+          } else { bad++; dcsLog('❌ ' + label + ': ' + dcsViMsg(x.text), 'err'); }
         });
       }
     }
@@ -29819,7 +29827,7 @@ async function dcsConfirmPushOrig() {
             DCS.rows.forEach(y => { if (dcsOKey(y) === k) dcsSetStatus(y); });
             delete DCS.editO[k]; DCS.selO.delete(k);
             try { localStorage.setItem(DCS_FIRST_KEY_O, '1'); } catch (e) { }
-          } else { bad++; dcsLog('❌ ' + label + ' (giá gốc): ' + x.text, 'err'); }
+          } else { bad++; dcsLog('❌ ' + label + ' (giá gốc): ' + dcsViMsg(x.text), 'err'); }
         });
       }
     }
