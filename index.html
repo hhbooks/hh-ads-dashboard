@@ -29446,7 +29446,10 @@ async function dcsLoad() {
 function dcsMakeRow(base, x) {
   const r = Object.assign({}, base, x);
   r.key = [r.shopId, r.progId, r.itemId, r.modelId].join('|');
-  let comps = r.sku ? DCS.map.get(String(r.sku).trim()) : null, viaId = false, unlinked = false;
+  // Tầng 1: "Mã phân loại" trong MAP SW là ID phân loại của Shopee (số) → tra theo modelId; dự phòng thêm theo mã SKU chữ.
+  let comps = null, viaId = false, unlinked = false;
+  if (r.modelId) comps = DCS.map.get(String(r.modelId).trim());
+  if ((!comps || !comps.length) && r.sku) comps = DCS.map.get(String(r.sku).trim());
   if ((!comps || !comps.length) && DCS.byIdSp && DCS.byIdSp.has(String(r.itemId))) {
     const c = DCS.byIdSp.get(String(r.itemId));
     if (c.length === 1) { comps = c; viaId = true; } else unlinked = true;
