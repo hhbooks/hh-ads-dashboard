@@ -29493,6 +29493,9 @@ function dcsNewOrig(r) {
   if (Object.prototype.hasOwnProperty.call(DCS.editO, k)) return DCS.editO[k];
   return r.origStatus === 'wrong' ? r.proposedOrig : null;
 }
+// Giá KM sau khi gỡ → đổi giá gốc → thêm lại: giá SKU Tổng nếu có và thấp hơn giá gốc mới, ngược lại giữ giá KM cũ.
+function dcsPromoAfter(r) { const np = dcsNewOrig(r); return (r.proposed != null && np != null && r.proposed < np) ? r.proposed : Number(r.promo); }
+function dcsProgsOf(r) { const k = dcsOKey(r), s = new Set(); DCS.rows.forEach(y => { if (dcsOKey(y) === k) s.add(String(y.progId)); }); return Array.from(s); }
 function dcsOrigChangeable(r) { const p = dcsNewOrig(r); return p != null && p > 0 && Number(p) !== Number(r.orig); }
 // Chế độ hiện tại: dòng nào có thể tick/đổi.
 function dcsCan(r) { return dcsOrigMode() ? dcsOrigChangeable(r) : dcsChangeable(r); }
@@ -29613,10 +29616,10 @@ function dcsPush() {
     const byShop = {};
     list.forEach(r => { byShop[r.shopName] = (byShop[r.shopName] || 0) + 1; });
     const sumTxt = Object.keys(byShop).map(k => `<li><b>${vcsEsc(k)}</b>: ${byShop[k]} dòng</li>`).join('');
-    const preview = list.slice(0, 15).map(r => { const np = dcsNewOrig(r), bad = Number(r.promo) >= Number(np); return `<tr><td>${vcsEsc(r.name)}${r.modelName ? ' — ' + vcsEsc(r.modelName) : ''}</td><td class="n">${dcsMoney(r.orig)}</td><td class="n"><b>${dcsMoney(np)}</b></td><td class="n"${bad ? ' style="color:#c43d2c"' : ''}>${dcsMoney(r.promo)}${bad ? ' ⚠' : ''}</td></tr>`; }).join('');
+    const preview = list.slice(0, 15).map(r => { const np = dcsNewOrig(r), pa = dcsPromoAfter(r), bad = pa >= Number(np), over = !bad && pa < Number(np) * 0.5, n = dcsProgsOf(r).length; return `<tr><td>${vcsEsc(r.name)}${r.modelName ? ' — ' + vcsEsc(r.modelName) : ''}<div class="vcs-sub">Gỡ và thêm lại ${n} chương trình</div></td><td class="n">${dcsMoney(r.orig)} → <b>${dcsMoney(np)}</b></td><td class="n"${bad || over ? ' style="color:#c43d2c"' : ''}>${dcsMoney(r.promo)} → <b>${dcsMoney(pa)}</b>${bad ? ' ⚠ không thấp hơn giá gốc' : (over ? ' ⚠ giảm >50%' : '')}</td></tr>`; }).join('');
     el.innerHTML = `<div class="vcs-modal-box"><div class="vcs-modal-title">Đổi GIÁ GỐC sản phẩm lên Shopee?</div>`
-      + `<div class="vcs-modal-sub">Sẽ ghi thật lên Shopee <b>${list.length}</b> giá gốc. Đây là giá niêm yết của sản phẩm/phân loại: đổi xong áp dụng cho mọi chương trình và gian hàng, không chỉ chương trình đang xem.<ul style="margin:6px 0 0 18px">${sumTxt}</ul></div>${note}`
-      + `<table class="dcs-confirm-table"><thead><tr><th>Sản phẩm</th><th>Giá gốc cũ</th><th>Giá gốc mới</th><th>Giá KM hiện tại</th></tr></thead><tbody>${preview}</tbody></table>`
+      + `<div class="vcs-modal-sub">Sẽ ghi thật lên Shopee <b>${list.length}</b> giá gốc. Shopee không cho đổi giá gốc khi sản phẩm đang trong chương trình giảm giá, nên với từng dòng hệ thống sẽ: <b>gỡ khỏi chương trình → đổi giá gốc → thêm lại đúng chương trình đó</b> (giữ tồn khuyến mãi và giới hạn mua; giá KM theo SKU Tổng). Trong vài giây giữa lúc gỡ và thêm lại, khách thấy sản phẩm chưa giảm giá.<ul style="margin:6px 0 0 18px">${sumTxt}</ul></div>${note}`
+      + `<table class="dcs-confirm-table"><thead><tr><th>Sản phẩm</th><th>Giá gốc: cũ → mới</th><th>Giá KM: hiện tại → sau khi thêm lại</th></tr></thead><tbody>${preview}</tbody></table>`
       + (list.length > 15 ? `<div class="vcs-sub">… và ${list.length - 15} dòng khác.</div>` : '')
       + `<div class="vcs-actbar" style="justify-content:flex-end"><button class="sw-btn-sm neutral" onclick="dcsCloseModal()">Hủy</button><button class="sw-upload-btn" style="background:var(--navy2);color:#fff;border-color:var(--navy2)" onclick="dcsConfirmPushOrig()">Đồng ý, đổi giá gốc</button></div></div>`;
     DCS._pendingO = list.map(dcsOKey);
@@ -29669,7 +29672,7 @@ async function dcsConfirmPush() {
     dcsStatus(bad ? '⚠ Có dòng không đổi được — xem nhật ký' : '✅ Đã đổi giá ' + new Date().toLocaleTimeString('vi-VN'));
   } finally { dcsBusy(false); dcsRender(); }
 }
-// Đổi GIÁ GỐC sản phẩm/phân loại (SetTon dc_update_orig → Shopee product/update_price), theo từng shop, tối đa 15 dòng/lần.
+// Đổi GIÁ GỐC sản phẩm/phân loại (SetTon dc_update_orig: gỡ khỏi chương trình → product/update_price → thêm lại), theo từng shop, 5 dòng/lần.
 async function dcsConfirmPushOrig() {
   const keys = DCS._pendingO || []; dcsCloseModal();
   const seen = new Set(), list = [];
@@ -29682,20 +29685,21 @@ async function dcsConfirmPushOrig() {
     list.forEach(r => { (groups[r.shopId] = groups[r.shopId] || []).push(r); });
     for (const sid of Object.keys(groups)) {
       const rows = groups[sid];
-      for (let i = 0; i < rows.length; i += 15) {
-        const part = rows.slice(i, i + 15);
-        dcsStatus('⏳ Đang đổi giá gốc ' + (ok + bad + 1) + '/' + list.length + '...');
+      for (let i = 0; i < rows.length; i += 5) {
+        const part = rows.slice(i, i + 5);
+        dcsStatus('⏳ Đang gỡ → đổi giá gốc → thêm lại ' + (ok + bad + 1) + '/' + list.length + '...');
         let res;
         try {
-          res = await dcsApi('dc_update_orig', { shopId: sid, changes: part.map(r => ({ itemId: r.itemId, modelId: r.modelId, price: dcsNewOrig(r), expectOld: r.orig })) });
+          res = await dcsApi('dc_update_orig', { shopId: sid, changes: part.map(r => ({ itemId: r.itemId, modelId: r.modelId, price: dcsNewOrig(r), expectOld: r.orig, promoNew: dcsPromoAfter(r), programs: dcsProgsOf(r) })) });
         } catch (e) { part.forEach(r => { bad++; dcsLog('❌ ' + r.name + (r.modelName ? ' — ' + r.modelName : '') + ': ' + e.message, 'err'); }); continue; }
         res.results.forEach(x => {
           const r = part[x.idx];
           const label = r.name + (r.modelName ? ' — ' + r.modelName : '');
-          if (x.ok) {
-            ok++; dcsLog('✅ ' + label + ' (giá gốc): ' + x.text, 'ok');
+          if (x.lost) { bad++; dcsLog('🚨 ' + label + ': ' + x.text, 'err'); alert('CHÚ Ý: sản phẩm "' + label + '" đã bị gỡ khỏi chương trình khuyến mãi và CHƯA thêm lại được. Xem khung nhật ký để biết giá, tồn và chương trình cần thêm lại tay.'); }
+          else if (x.ok) {
+            ok++; dcsLog('✅ ' + label + ' (giá gốc): ' + x.text, /thêm lại với giá KM cũ/.test(x.text) ? 'warn' : 'ok');
             const k = dcsOKey(r);
-            if (!x.text.startsWith('Giá gốc đã đúng')) DCS.rows.forEach(y => { if (dcsOKey(y) === k) { y.orig = x.newPrice; } });
+            if (!x.text.startsWith('Giá gốc đã đúng')) DCS.rows.forEach(y => { if (dcsOKey(y) === k) { y.orig = x.newPrice; if (x.appliedPromo != null) y.promo = x.appliedPromo; } });
             DCS.rows.forEach(y => { if (dcsOKey(y) === k) dcsSetStatus(y); });
             delete DCS.editO[k]; DCS.selO.delete(k);
             try { localStorage.setItem(DCS_FIRST_KEY_O, '1'); } catch (e) { }
@@ -29703,7 +29707,7 @@ async function dcsConfirmPushOrig() {
         });
       }
     }
-    dcsLog('🏁 Xong: ' + ok + ' giá gốc đã đổi, ' + bad + ' dòng không đổi. Kiểm tra lại trên Shopee Seller Centre; sau đó xem lại mục "Chỉ lỗi giá" vì giá gốc mới có thể cho phép đổi giá khuyến mãi.', bad ? 'warn' : 'ok');
+    dcsLog('🏁 Xong: ' + ok + ' giá gốc đã đổi, ' + bad + ' dòng không đổi. Kiểm tra lại trên Shopee Seller Centre (mục Chương trình Của Shop) và xem lại mục "Chỉ lỗi giá".', bad ? 'warn' : 'ok');
     dcsStatus(bad ? '⚠ Có dòng không đổi được — xem nhật ký' : '✅ Đã đổi giá gốc ' + new Date().toLocaleTimeString('vi-VN'));
   } finally { dcsBusy(false); dcsRender(); }
 }
