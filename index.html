@@ -29318,11 +29318,16 @@ function dcsBusy(b) {
 async function dcsApi(action, extra) {
   const cfg = vcsCfg() || vcsSetup();
   if (!cfg) throw new Error('Chưa cấu hình SetTon.');
-  let j;
-  try {
-    const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action: action, key: cfg.key }, extra || {})) });
-    j = await resp.json();
-  } catch (e) { throw new Error('Không gọi được SetTon (' + e.message + ') — kiểm tra URL và SetTon đã triển khai phiên bản có tính năng Giảm giá (dc_*) chưa.'); }
+  let j, lastErr = null;
+  // Chỉ các lệnh ĐỌC mới tự gọi lại khi lỗi mạng (Apps Script thỉnh thoảng từ chối bớt khi nhiều yêu cầu cùng lúc). Lệnh GHI (dc_update*) không bao giờ tự gọi lại.
+  const tries = /^dc_(programs|items|skus)$/.test(action) ? 4 : 1;
+  for (let t = 0; t < tries; t++) {
+    try {
+      const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action: action, key: cfg.key }, extra || {})) });
+      j = await resp.json(); lastErr = null; break;
+    } catch (e) { lastErr = e; if (t < tries - 1) await new Promise(res => setTimeout(res, 2000 * (t + 1) + Math.random() * 1000)); }
+  }
+  if (lastErr) throw new Error('Không gọi được SetTon (' + lastErr.message + (tries > 1 ? ', đã thử ' + tries + ' lần' : '') + ') — kiểm tra mạng, URL SetTon và SetTon đã triển khai phiên bản có tính năng Giảm giá (dc_*) chưa.');
   if (!j || !j.ok) {
     const msg = (j && j.error) || 'SetTon báo lỗi không rõ';
     if (/DASH_KEY/.test(msg)) { try { localStorage.removeItem(VCS_CFG_KEY); } catch (e) { } }
@@ -29379,7 +29384,7 @@ async function dcsLoad() {
     dcsLog('Có ' + DCS.progs.length + ' chương trình đang chạy hoặc sắp diễn ra ở ' + DCS.shops.length + ' shop.', 'ok');
 
     const progData = {};
-    await dcsPool(DCS.progs, 6, async (pg, i) => {
+    await dcsPool(DCS.progs, 4, async (pg, i) => {
       dcsStatus('⏳ Đọc sản phẩm chương trình ' + (i + 1) + '/' + DCS.progs.length + '...');
       try { progData[pg.shopId + '|' + pg.id] = (await dcsApi('dc_items', { shopId: pg.shopId, discountId: pg.id })).items; }
       catch (e) { progData[pg.shopId + '|' + pg.id] = []; dcsLog('❌ ' + pg.shopName + ' — "' + pg.name + '": ' + e.message, 'err'); }
@@ -29404,7 +29409,7 @@ async function dcsLoad() {
     });
     if (cached) dcsLog('Dùng lại mã SKU đã nhớ của ' + cached + '/' + total + ' sản phẩm; chỉ đọc mới ' + (total - cached) + ' sản phẩm.', 'ok');
     let skuDone = 0;
-    await dcsPool(chunks, 8, async (c) => {
+    await dcsPool(chunks, 6, async (c) => {
       let lastErr = null;
       for (let t = 0; t < 2; t++) {
         try {
