@@ -3632,6 +3632,13 @@
         <button class="sw-upload-btn" id="vcs-load-btn" onclick="vcsLoad()">📥 Tải dữ liệu từ Shopee</button>
         <button class="sw-upload-btn" id="vcs-draft-btn" onclick="vcsCreateDraft()">📝 Tạo nháp tháng sau</button>
         <select id="vcs-shop-filter" class="vcs-select" onchange="vcsSetFilter(this.value)"><option value="all">Tất cả shop</option></select>
+        <select id="vcs-status-filter" class="vcs-select" onchange="vcsSetStatusFilter(this.value)" title="Lọc theo trạng thái">
+          <option value="all">Tất cả trạng thái</option>
+          <option value="ongoing">Mã đang chạy</option>
+          <option value="upcoming">Mã sắp diễn ra</option>
+          <option value="pending">Nháp chờ duyệt</option>
+          <option value="made">Nháp đã tạo</option>
+        </select>
         <button class="sw-btn-sm neutral" onclick="vcsSetup()">⚙ Cấu hình SetTon</button>
         <span id="vcs-status" class="vcs-status">Chưa tải dữ liệu.</span>
       </div>
@@ -28943,7 +28950,7 @@ function nhmExportMassFileBose() {
 </style>
 <script>
 // ══ VOUCHER CỦA SHOP (Kênh Marketing) — gọi SetTon (Apps Script) action voucher_*, dùng chung URL + DASH_KEY với "SKU bị từ chối → SetTon" ══
-const VCS = { state: null, sel: new Set(), busy: false, filter: 'all', modal: null, loadedOnce: false };
+const VCS = { state: null, sel: new Set(), busy: false, filter: 'all', statusFilter: 'all', modal: null, loadedOnce: false };
 const VCS_CFG_KEY = 'h2_setton_cfg';
 const VCS_KIND = { month: 'Mã tháng', single: 'Bù khách', follower: 'Follower' };
 
@@ -29023,6 +29030,7 @@ async function vcsLoad(silent) {
 }
 
 function vcsSetFilter(v) { VCS.filter = v; vcsRender(); }
+function vcsSetStatusFilter(v) { VCS.statusFilter = v; vcsRender(); }
 function vcsShopOk(shopId) { return VCS.filter === 'all' || VCS.filter === shopId; }
 const vcsDone = d => /^ĐÃ (TẠO|CÓ)/.test(d.ketQua || '');
 
@@ -29042,11 +29050,19 @@ function vcsRender() {
     + kpi('green', 'Nháp đã tạo', made, 'Đã tạo thật trên Shopee')
     + '</div>';
 
+  // Bộ lọc trạng thái: chỉ ảnh hưởng 2 bảng bên dưới, thẻ số liệu phía trên giữ nguyên theo bộ lọc shop
+  const sf = VCS.statusFilter || 'all';
+  const showDraft = sf === 'all' || sf === 'pending' || sf === 'made';
+  const showVouch = sf === 'all' || sf === 'ongoing' || sf === 'upcoming';
+  const dsT = ds.filter(d => sf === 'pending' ? !vcsDone(d) : sf === 'made' ? vcsDone(d) : true);
+  const vsT = vs.filter(v => (sf === 'ongoing' || sf === 'upcoming') ? v.status === sf : true);
+
   // ── Bảng nháp ──
+  if (showDraft) {
   h += '<div class="vcs-section"><div class="vcs-section-title">Nháp mã sắp tạo</div><div class="vcs-section-sub">Tick Duyệt các dòng cần tạo rồi bấm "Tạo mã lên Shopee". Dòng đã tạo thì không sửa được nữa.</div>';
-  if (!ds.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Chưa có dòng nháp. Bấm "Tạo nháp tháng sau" hoặc sao chép một mã từ bảng bên dưới.</div></div>';
+  if (!dsT.length) h += '<div class="vcs-wrap"><div class="vcs-empty">' + (ds.length ? 'Không có dòng nháp nào khớp bộ lọc trạng thái.' : 'Chưa có dòng nháp. Bấm "Tạo nháp tháng sau" hoặc sao chép một mã từ bảng bên dưới.') + '</div></div>';
   else {
-    const order = ds.slice().sort((a, b) => (vcsDone(a) - vcsDone(b)) || a.shopName.localeCompare(b.shopName) || a.min - b.min);
+    const order = dsT.slice().sort((a, b) => (vcsDone(a) - vcsDone(b)) || a.shopName.localeCompare(b.shopName) || a.min - b.min);
     const pendList = order.filter(d => !vcsDone(d));
     const allOn = pendList.length && pendList.every(d => VCS.sel.has(d.row));
     h += '<div class="vcs-wrap"><table class="vcs-table"><thead><tr>'
@@ -29068,12 +29084,14 @@ function vcsRender() {
     h += `<div class="vcs-actbar"><button class="sw-upload-btn" style="background:var(--navy2);color:#fff;border-color:var(--navy2)" onclick="vcsPush()" ${VCS.sel.size ? '' : 'disabled'}>🚀 Tạo mã lên Shopee (${VCS.sel.size})</button><span class="vcs-status">Chỉ tạo các dòng đã tick Duyệt.</span></div>`;
   }
   h += '</div>';
+  }
 
   // ── Bảng mã hiện có ──
+  if (showVouch) {
   h += '<div class="vcs-section"><div class="vcs-section-title">Mã đang chạy và sắp diễn ra</div><div class="vcs-section-sub">Lấy trực tiếp từ Shopee. Chỉ mã giảm tiền thường mới sao chép được.</div>';
-  if (!vs.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Không có mã nào.</div></div>';
+  if (!vsT.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Không có mã nào' + (vs.length ? ' khớp bộ lọc trạng thái' : '') + '.</div></div>';
   else {
-    const order = vs.slice().sort((a, b) => a.shopName.localeCompare(b.shopName) || (a.status === b.status ? 0 : (a.status === 'ongoing' ? -1 : 1)) || a.min - b.min);
+    const order = vsT.slice().sort((a, b) => a.shopName.localeCompare(b.shopName) || (a.status === b.status ? 0 : (a.status === 'ongoing' ? -1 : 1)) || a.min - b.min);
     h += '<div class="vcs-wrap"><table class="vcs-table"><thead><tr><th class="vcs-l">Shop</th><th>Loại</th><th class="vcs-l">Tên mã</th><th>Mã</th><th>Giảm</th><th>Đơn tối thiểu</th><th>Số lượt</th><th>Đã dùng</th><th>Bắt đầu</th><th>Kết thúc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>';
     order.forEach(v => {
       h += `<tr><td class="vcs-l">${vcsEsc(v.shopName)}</td><td>${VCS_KIND[v.kind] || ''}</td><td class="vcs-l"><b>${vcsEsc(v.name)}</b></td><td><b>${vcsEsc(v.code)}</b></td>`
@@ -29084,6 +29102,7 @@ function vcsRender() {
     h += '</tbody></table></div>';
   }
   h += '</div>';
+  }
   body.innerHTML = h;
 }
 
