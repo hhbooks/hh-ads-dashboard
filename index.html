@@ -1138,6 +1138,9 @@
         <div class="nav-item" onclick="showPage('mkt-shopee',this)">
           <span class="icon">🛒</span> Chương Trình Shopee
         </div>
+        <div class="nav-item" onclick="showPage('mkt-voucher',this)">
+          <span class="icon">🎟️</span> Voucher của Shop
+        </div>
       </div>
     </div>
 
@@ -3616,6 +3619,27 @@
     </div>
   </div>
 
+
+  <!-- KÊNH MARKETING — VOUCHER CỦA SHOP (30/11/2026): xem mã, tạo nháp tháng sau, sao chép sang shop khác, tạo mã thật qua SetTon -->
+  <div class="page" id="page-mkt-voucher">
+    <div style="margin-bottom:16px">
+      <div style="font-size:18px;font-weight:700;color:var(--text1)">🎟️ Voucher của Shop</div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span class="dot"></span> Mã Giảm Giá Của Shop — gia hạn hằng tháng</div>
+      <p class="vcs-note">Dữ liệu đọc trực tiếp từ Shopee qua SetTon cho 3 shop: Huy Hoàng, Nhà Sách 2HBooks, Home Living. Bấm <b>Tạo nháp</b> để lập danh sách mã tháng sau từ các mã đang chạy, kiểm tra hoặc sửa, tick <b>Duyệt</b> rồi bấm <b>Tạo mã lên Shopee</b>. Mã chỉ được tạo thật khi bạn xác nhận. Có thể sao chép một mã sang shop khác và đổi tên, hậu tố trước khi tạo.</p>
+      <div class="vcs-toolbar">
+        <button class="sw-upload-btn" id="vcs-load-btn" onclick="vcsLoad()">📥 Tải dữ liệu từ Shopee</button>
+        <button class="sw-upload-btn" id="vcs-draft-btn" onclick="vcsCreateDraft()">📝 Tạo nháp tháng sau</button>
+        <select id="vcs-shop-filter" class="vcs-select" onchange="vcsSetFilter(this.value)"><option value="all">Tất cả shop</option></select>
+        <button class="sw-btn-sm neutral" onclick="vcsSetup()">⚙ Cấu hình SetTon</button>
+        <span id="vcs-status" class="vcs-status">Chưa tải dữ liệu.</span>
+      </div>
+      <div id="vcs-log" class="drive-log"></div>
+      <div id="vcs-body"></div>
+    </div>
+    <div id="vcs-modal" class="vcs-modal" style="display:none" onclick="if(event.target===this)vcsCloseModal()"></div>
+  </div>
 
   <!-- ══════════════════════════════════════════════════════════════ -->
   <!-- NGHIỆP VỤ — GỘP FILE THỐNG KÊ                               -->
@@ -18842,6 +18866,7 @@ function showPage(name, el) {
   if (name === 'ads-hourly') adshInitPage();
   if (name === 'group-camp') renderGroupCampPage();
   if (name === 'auto-camp') renderAutoCampPage();
+  if (name === 'mkt-voucher' && typeof vcsInit === 'function') vcsInit();
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -28873,6 +28898,316 @@ function nhmExportMassFileBose() {
 }
 </script>
 <!-- HANG-VE-THEM-END -->
+
+<!-- VOUCHER-CUA-SHOP-START (30/11/2026) -->
+<style>
+  /* Voucher của Shop: chỉ dùng selector riêng #page-mkt-voucher / .vcs-*, không đụng class dùng chung */
+  #page-mkt-voucher { min-width:0; max-width:100%; }
+  #page-mkt-voucher .card { min-width:0; }
+  #page-mkt-voucher .vcs-note { font-size:13px; color:var(--text2); line-height:1.7; margin:0 0 14px; }
+  #page-mkt-voucher .vcs-toolbar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  #page-mkt-voucher .vcs-status { font-size:13px; color:var(--text2); }
+  #page-mkt-voucher .vcs-select, .vcs-modal select, .vcs-modal input { border:1px solid var(--gray3); border-radius:8px; padding:8px 12px; font-size:14px; background:#fff; color:var(--text); box-sizing:border-box; }
+  #page-mkt-voucher .kpi-card { background:linear-gradient(135deg,#1b2a4e,#2b4a8f); border:none; border-top:3px solid #93c5fd; border-radius:18px; box-shadow:0 6px 24px rgba(27,42,78,.14); --text:#fff; --text2:#dbe4f3; }
+  #page-mkt-voucher .kpi-card.green { border-top-color:#86efac; }
+  #page-mkt-voucher .kpi-card.orange { border-top-color:#fdba74; }
+  #page-mkt-voucher .kpi-card.red { border-top-color:#fca5a5; }
+  #page-mkt-voucher .kpi-value { font-size:28px; }
+  .vcs-section { margin-top:22px; }
+  .vcs-section-title { font-size:16px; font-weight:700; color:var(--text); margin-bottom:6px; }
+  .vcs-section-sub { font-size:13px; color:var(--text2); margin-bottom:12px; }
+  .vcs-wrap { overflow-x:auto; border:1px solid #e2e8f0; border-radius:10px; width:0; min-width:100%; }
+  .vcs-table { width:100%; border-collapse:collapse; font-size:15px; }
+  .vcs-table th { background:#edf2f8; font-size:13.5px; font-weight:700; color:var(--text); padding:12px 6px; border-right:1px solid #e2e8f0; text-align:center; vertical-align:middle; }
+  .vcs-table td { padding:12px 6px; font-size:14px; border-top:1px solid #e2e8f0; border-right:1px solid #e2e8f0; vertical-align:middle; text-align:center; }
+  .vcs-table th:last-child, .vcs-table td:last-child { border-right:none; }
+  .vcs-table tbody tr:nth-child(even) td { background:#f8fafc; }
+  .vcs-table td.vcs-l, .vcs-table th.vcs-l { text-align:left; }
+  .vcs-table td .vcs-sub { font-size:12px; color:var(--text2); margin-top:3px; overflow-wrap:anywhere; }
+  .vcs-chip { display:inline-block; padding:3px 10px; border-radius:999px; font-size:12.5px; font-weight:700; white-space:nowrap; }
+  .vcs-chip.ok { background:#d1fae5; color:#065f46; } .vcs-chip.err { background:#fee2e2; color:#991b1b; }
+  .vcs-chip.wait { background:#fef3c7; color:#92400e; } .vcs-chip.run { background:#dbeafe; color:#1e3a8a; } .vcs-chip.soon { background:#ede9fe; color:#5b21b6; }
+  .vcs-act { display:inline-flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+  .vcs-actbar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin:12px 0 0; }
+  .vcs-empty { padding:22px; text-align:center; color:var(--text2); font-size:14px; }
+  .vcs-modal { position:fixed; inset:0; background:rgba(15,23,42,.45); z-index:9000; align-items:center; justify-content:center; }
+  .vcs-modal-box { background:#fff; border-radius:14px; padding:22px; width:min(600px,92vw); max-height:90vh; overflow:auto; box-shadow:0 18px 60px rgba(15,23,42,.35); }
+  .vcs-modal-title { font-size:17px; font-weight:700; margin-bottom:4px; }
+  .vcs-modal-sub { font-size:13px; color:var(--text2); margin-bottom:14px; line-height:1.6; }
+  .vcs-form { display:grid; grid-template-columns:1fr 1fr; gap:12px 14px; }
+  .vcs-form label { font-size:12.5px; font-weight:600; color:var(--text2); display:block; margin-bottom:4px; }
+  .vcs-form .vcs-full { grid-column:1 / -1; }
+  .vcs-form input, .vcs-form select { width:100%; }
+  .vcs-code-prev { font-size:13px; color:var(--text2); }
+  @media (max-width: 700px) { .vcs-form { grid-template-columns:1fr; } }
+</style>
+<script>
+// ══ VOUCHER CỦA SHOP (Kênh Marketing) — gọi SetTon (Apps Script) action voucher_*, dùng chung URL + DASH_KEY với "SKU bị từ chối → SetTon" ══
+const VCS = { state: null, sel: new Set(), busy: false, filter: 'all', modal: null, loadedOnce: false };
+const VCS_CFG_KEY = 'h2_setton_cfg';
+const VCS_KIND = { month: 'Mã tháng', single: 'Bù khách', follower: 'Follower' };
+
+function vcsEsc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function vcsMoney(n) { return Number(n || 0).toLocaleString('vi-VN') + 'đ'; }
+function vcsLog(msg, type) {
+  const el = document.getElementById('vcs-log'); if (!el) return;
+  el.classList.add('visible');
+  const line = document.createElement('div');
+  line.textContent = msg;
+  if (type === 'err') line.style.color = 'var(--red)'; else if (type === 'ok') line.style.color = 'var(--green)'; else if (type === 'warn') line.style.color = 'var(--orange)';
+  el.appendChild(line); el.scrollTop = el.scrollHeight;
+}
+function vcsClearLog() { const el = document.getElementById('vcs-log'); if (el) { el.innerHTML = ''; el.classList.remove('visible'); } }
+function vcsStatus(t) { const el = document.getElementById('vcs-status'); if (el) el.textContent = t; }
+function vcsCfg() {
+  try { const c = JSON.parse(localStorage.getItem(VCS_CFG_KEY) || '{}'); return (c && c.url && c.key) ? c : null; } catch (e) { return null; }
+}
+function vcsSetup() {
+  const cur = vcsCfg() || {};
+  const url = prompt('URL Web App của SetTon (Apps Script, dạng https://script.google.com/macros/s/…/exec):', cur.url || '');
+  if (url === null) return null;
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url.trim())) { alert('URL không đúng dạng https://script.google.com/macros/s/…/exec'); return null; }
+  const key = prompt('Mã DASH_KEY (đúng chuỗi đã đặt trong Script Properties của SetTon):', cur.key || '');
+  if (key === null) return null;
+  if (key.trim().length < 12) { alert('DASH_KEY phải dài ít nhất 12 ký tự.'); return null; }
+  const cfg = { url: url.trim(), key: key.trim() };
+  try { localStorage.setItem(VCS_CFG_KEY, JSON.stringify(cfg)); } catch (e) { }
+  vcsLog('⚙ Đã lưu cấu hình SetTon trên trình duyệt này.', 'ok');
+  return cfg;
+}
+async function vcsApi(action, extra) {
+  const cfg = vcsCfg() || vcsSetup();
+  if (!cfg) throw new Error('Chưa cấu hình SetTon.');
+  let j;
+  try {
+    const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action: action, key: cfg.key }, extra || {})) });
+    j = await resp.json();
+  } catch (e) { throw new Error('Không gọi được SetTon (' + e.message + ') — kiểm tra URL và SetTon đã triển khai phiên bản có tính năng Voucher chưa.'); }
+  if (!j || !j.ok) {
+    const msg = (j && j.error) || 'SetTon báo lỗi không rõ';
+    if (/DASH_KEY/.test(msg)) { try { localStorage.removeItem(VCS_CFG_KEY); } catch (e) { } }
+    throw new Error(msg);
+  }
+  return j;
+}
+function vcsSetBusy(b) {
+  VCS.busy = b;
+  ['vcs-load-btn', 'vcs-draft-btn'].forEach(id => { const el = document.getElementById(id); if (el) { el.disabled = b; el.style.opacity = b ? .6 : ''; } });
+}
+
+function vcsInit() {
+  if (!VCS.state) vcsRender();
+  if (!VCS.loadedOnce && vcsCfg() && !VCS.busy) vcsLoad(true);
+}
+
+async function vcsLoad(silent) {
+  if (VCS.busy) return;
+  vcsSetBusy(true); vcsStatus('⏳ Đang đọc mã giảm giá từ Shopee...');
+  try {
+    const j = await vcsApi('voucher_state');
+    VCS.state = j; VCS.sel = new Set(); VCS.loadedOnce = true;
+    const sel = document.getElementById('vcs-shop-filter');
+    if (sel) {
+      const keep = VCS.filter;
+      sel.innerHTML = '<option value="all">Tất cả shop</option>' + j.shops.map(s => `<option value="${vcsEsc(s.id)}">${vcsEsc(s.name)}</option>`).join('');
+      sel.value = j.shops.some(s => s.id === keep) ? keep : 'all'; VCS.filter = sel.value;
+    }
+    const nd = document.getElementById('vcs-draft-btn'); if (nd) nd.textContent = `📝 Tạo nháp tháng ${j.nextMonth}/${j.nextYear}`;
+    vcsStatus('✅ Đã cập nhật ' + new Date().toLocaleTimeString('vi-VN'));
+    (j.errors || []).forEach(e => vcsLog('⚠ ' + e, 'warn'));
+    vcsRender();
+  } catch (e) {
+    vcsStatus('❌ Lỗi tải dữ liệu'); vcsLog('❌ ' + e.message, 'err');
+    if (!silent) alert('Không tải được: ' + e.message);
+  } finally { vcsSetBusy(false); }
+}
+
+function vcsSetFilter(v) { VCS.filter = v; vcsRender(); }
+function vcsShopOk(shopId) { return VCS.filter === 'all' || VCS.filter === shopId; }
+const vcsDone = d => /^ĐÃ (TẠO|CÓ)/.test(d.ketQua || '');
+
+function vcsRender() {
+  const body = document.getElementById('vcs-body'); if (!body) return;
+  const s = VCS.state;
+  if (!s) { body.innerHTML = '<div class="vcs-empty">Bấm "Tải dữ liệu từ Shopee" để xem mã giảm giá của các shop.</div>'; return; }
+  const vs = s.vouchers.map((v, i) => Object.assign({ idx: i }, v)).filter(v => vcsShopOk(v.shopId));
+  const ds = s.draft.filter(d => vcsShopOk(d.shopId));
+  const ongoing = vs.filter(v => v.status === 'ongoing').length, upcoming = vs.filter(v => v.status === 'upcoming').length;
+  const pending = ds.filter(d => !vcsDone(d)).length, made = ds.length - pending;
+  const kpi = (cls, label, val, sub) => `<div class="kpi-card ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+  let h = '<div class="kpi-grid" style="margin-bottom:6px">'
+    + kpi('green', 'Mã đang chạy', ongoing, 'Mã của shop đang hoạt động')
+    + kpi('navy', 'Mã sắp diễn ra', upcoming, 'Đã tạo, chờ đến ngày bắt đầu')
+    + kpi('orange', 'Nháp chờ duyệt', pending, `Tháng ${s.nextMonth}/${s.nextYear} và mã sao chép`)
+    + kpi('green', 'Nháp đã tạo', made, 'Đã tạo thật trên Shopee')
+    + '</div>';
+
+  // ── Bảng nháp ──
+  h += '<div class="vcs-section"><div class="vcs-section-title">Nháp mã sắp tạo</div><div class="vcs-section-sub">Tick Duyệt các dòng cần tạo rồi bấm "Tạo mã lên Shopee". Dòng đã tạo thì không sửa được nữa.</div>';
+  if (!ds.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Chưa có dòng nháp. Bấm "Tạo nháp tháng sau" hoặc sao chép một mã từ bảng bên dưới.</div></div>';
+  else {
+    const order = ds.slice().sort((a, b) => (vcsDone(a) - vcsDone(b)) || a.shopName.localeCompare(b.shopName) || a.min - b.min);
+    const pendList = order.filter(d => !vcsDone(d));
+    const allOn = pendList.length && pendList.every(d => VCS.sel.has(d.row));
+    h += '<div class="vcs-wrap"><table class="vcs-table"><thead><tr>'
+      + `<th style="width:44px"><input type="checkbox" ${allOn ? 'checked' : ''} ${pendList.length ? '' : 'disabled'} onchange="vcsSelAll(this.checked)" title="Chọn tất cả dòng chưa tạo"></th>`
+      + '<th class="vcs-l">Shop</th><th class="vcs-l">Tên mã mới</th><th>Mã dự kiến</th><th>Giảm</th><th>Đơn tối thiểu</th><th>Số lượt</th><th>Bắt đầu</th><th>Kết thúc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>';
+    order.forEach(d => {
+      const di = s.draft.indexOf(d), done = vcsDone(d);
+      const m = /mã(?: thực tế)?: ([A-Z0-9]+)/.exec(d.ketQua || '');
+      const st = done ? `<span class="vcs-chip ok">Đã tạo</span>${m ? `<div class="vcs-sub">Mã: ${vcsEsc(m[1])}</div>` : ''}`
+        : (/^LỖI/.test(d.ketQua || '') ? `<span class="vcs-chip err">Lỗi</span><div class="vcs-sub">${vcsEsc(d.ketQua)}</div>` : '<span class="vcs-chip wait">Chờ duyệt</span>');
+      const code = d.maMoi || ((d.tienTo && d.tienTo !== '?') ? d.tienTo + d.hauTo : '… + ' + d.hauTo);
+      h += `<tr><td><input type="checkbox" ${done ? 'disabled' : ''} ${VCS.sel.has(d.row) ? 'checked' : ''} onchange="vcsSelRow(${d.row},this.checked)"></td>`
+        + `<td class="vcs-l">${vcsEsc(d.shopName)}</td><td class="vcs-l"><b>${vcsEsc(d.tenMoi)}</b>${d.tenCu && d.tenCu !== d.tenMoi ? `<div class="vcs-sub">Từ: ${vcsEsc(d.tenCu)}</div>` : ''}</td>`
+        + `<td><b>${vcsEsc(code)}</b></td><td>${vcsMoney(d.giam)}</td><td>${vcsMoney(d.min)}</td><td>${Number(d.luot).toLocaleString('vi-VN')}</td>`
+        + `<td>${vcsEsc(d.batDau)}</td><td>${vcsEsc(d.ketThuc)}</td><td>${st}</td>`
+        + `<td><div class="vcs-act">${done ? '' : `<button class="sw-btn-sm neutral" onclick="vcsOpenEdit(${di})">✏️ Sửa</button>`}<button class="sw-btn-sm neutral" onclick="vcsOpenCopy('d',${di})">📋 Sao chép</button>${done ? '' : `<button class="sw-btn-sm danger" onclick="vcsDelete(${di})">🗑 Xóa</button>`}</div></td></tr>`;
+    });
+    h += '</tbody></table></div>';
+    h += `<div class="vcs-actbar"><button class="sw-upload-btn" style="background:var(--navy2);color:#fff;border-color:var(--navy2)" onclick="vcsPush()" ${VCS.sel.size ? '' : 'disabled'}>🚀 Tạo mã lên Shopee (${VCS.sel.size})</button><span class="vcs-status">Chỉ tạo các dòng đã tick Duyệt.</span></div>`;
+  }
+  h += '</div>';
+
+  // ── Bảng mã hiện có ──
+  h += '<div class="vcs-section"><div class="vcs-section-title">Mã đang chạy và sắp diễn ra</div><div class="vcs-section-sub">Lấy trực tiếp từ Shopee. Chỉ mã giảm tiền thường mới sao chép được.</div>';
+  if (!vs.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Không có mã nào.</div></div>';
+  else {
+    const order = vs.slice().sort((a, b) => a.shopName.localeCompare(b.shopName) || (a.status === b.status ? 0 : (a.status === 'ongoing' ? -1 : 1)) || a.min - b.min);
+    h += '<div class="vcs-wrap"><table class="vcs-table"><thead><tr><th class="vcs-l">Shop</th><th>Loại</th><th class="vcs-l">Tên mã</th><th>Mã</th><th>Giảm</th><th>Đơn tối thiểu</th><th>Số lượt</th><th>Đã dùng</th><th>Bắt đầu</th><th>Kết thúc</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody>';
+    order.forEach(v => {
+      h += `<tr><td class="vcs-l">${vcsEsc(v.shopName)}</td><td>${VCS_KIND[v.kind] || ''}</td><td class="vcs-l"><b>${vcsEsc(v.name)}</b></td><td><b>${vcsEsc(v.code)}</b></td>`
+        + `<td>${vcsMoney(v.giam)}</td><td>${vcsMoney(v.min)}</td><td>${Number(v.luot).toLocaleString('vi-VN')}</td><td>${Number(v.used).toLocaleString('vi-VN')}</td>`
+        + `<td>${vcsEsc(v.start)}</td><td>${vcsEsc(v.end)}</td><td><span class="vcs-chip ${v.status === 'ongoing' ? 'run' : 'soon'}">${v.status === 'ongoing' ? 'Đang chạy' : 'Sắp diễn ra'}</span></td>`
+        + `<td>${v.copyable ? `<button class="sw-btn-sm neutral" onclick="vcsOpenCopy('v',${v.idx})">📋 Sao chép</button>` : ''}</td></tr>`;
+    });
+    h += '</tbody></table></div>';
+  }
+  h += '</div>';
+  body.innerHTML = h;
+}
+
+function vcsSelRow(row, on) { if (on) VCS.sel.add(row); else VCS.sel.delete(row); vcsRender(); }
+function vcsSelAll(on) {
+  VCS.sel = new Set();
+  if (on) VCS.state.draft.filter(d => vcsShopOk(d.shopId) && !vcsDone(d)).forEach(d => VCS.sel.add(d.row));
+  vcsRender();
+}
+
+// ── Tạo nháp tháng sau ──
+async function vcsCreateDraft() {
+  if (VCS.busy) return;
+  vcsSetBusy(true); vcsStatus('⏳ Đang tạo nháp...');
+  try {
+    const j = await vcsApi('voucher_draft');
+    vcsLog(`📝 Đã thêm ${j.added} dòng nháp.` + ((j.notes || []).length ? ' ' + j.notes.join(' | ') : ''), j.added ? 'ok' : 'warn');
+  } catch (e) { vcsLog('❌ ' + e.message, 'err'); alert('Không tạo được nháp: ' + e.message); }
+  vcsSetBusy(false);
+  await vcsLoad(true);
+}
+
+// ── Sao chép / sửa ──
+function vcsToInput(s) { const m = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}):(\d{2})$/.exec(s || ''); return m ? `${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}` : ''; }
+function vcsFromInput(v) { const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(v || ''); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : ''; }
+function vcsPrefixOf(shopId) { const sh = (VCS.state.shops || []).find(x => x.id === shopId); return sh ? sh.prefix : ''; }
+
+function vcsOpenCopy(kind, i) {
+  const s = VCS.state; let src;
+  if (kind === 'v') {
+    const v = s.vouchers[i];
+    const future = v.startTs > s.now + 300;
+    src = { shopId: v.shopId, code: v.code, name: v.name, id: v.id, tenMoi: v.name, hauTo: String(v.code).slice(4), giam: v.giam, min: v.min, luot: v.luot, kenh: v.kenh,
+      batDau: future ? v.start : s.nextStart, ketThuc: future ? v.end : s.nextEnd };
+  } else {
+    const d = s.draft[i];
+    src = { shopId: d.shopId, code: d.maMoi || '', name: d.tenMoi, id: d.idMoi || '', tenMoi: d.tenMoi, hauTo: d.hauTo, giam: d.giam, min: d.min, luot: d.luot, kenh: d.kenh, batDau: d.batDau, ketThuc: d.ketThuc };
+  }
+  const other = s.shops.find(x => x.id !== src.shopId) || s.shops[0];
+  VCS.modal = { mode: 'copy', src: src, shopId: other.id };
+  vcsRenderModal();
+}
+function vcsOpenEdit(i) {
+  const d = VCS.state.draft[i];
+  VCS.modal = { mode: 'edit', ref: { row: d.row, shopId: d.shopId, hauTo: d.hauTo }, shopId: d.shopId,
+    src: { tenMoi: d.tenMoi, hauTo: d.hauTo, giam: d.giam, min: d.min, luot: d.luot, batDau: d.batDau, ketThuc: d.ketThuc, kenh: d.kenh } };
+  vcsRenderModal();
+}
+function vcsRenderModal() {
+  const m = VCS.modal, el = document.getElementById('vcs-modal'); if (!m || !el) return;
+  const s = m.src, shops = VCS.state.shops;
+  const title = m.mode === 'copy' ? '📋 Sao chép mã sang shop khác' : '✏️ Sửa dòng nháp';
+  const sub = m.mode === 'copy' ? `Mã gốc: <b>${vcsEsc(s.name)}</b>${s.code ? ' (' + vcsEsc(s.code) + ')' : ''}. Chọn shop đích, đổi tên và hậu tố nếu cần. Kết quả là một dòng nháp mới, chưa tạo thật trên Shopee.` : 'Sửa các thông tin của dòng nháp trước khi tạo.';
+  el.innerHTML = `<div class="vcs-modal-box"><div class="vcs-modal-title">${title}</div><div class="vcs-modal-sub">${sub}</div><div class="vcs-form">`
+    + (m.mode === 'copy' ? `<div class="vcs-full"><label>Shop đích</label><select id="vcs-m-shop" onchange="vcsModalPrev()">${shops.map(x => `<option value="${vcsEsc(x.id)}" ${x.id === m.shopId ? 'selected' : ''}>${vcsEsc(x.name)}</option>`).join('')}</select></div>` : '')
+    + `<div><label>Tên mã (tối đa 20 ký tự)</label><input id="vcs-m-ten" maxlength="20" value="${vcsEsc(s.tenMoi)}"></div>`
+    + `<div><label>Hậu tố mã (1-5 chữ in hoa/số)</label><input id="vcs-m-hauto" maxlength="5" value="${vcsEsc(s.hauTo)}" oninput="this.value=this.value.toUpperCase();vcsModalPrev()"></div>`
+    + `<div class="vcs-full vcs-code-prev" id="vcs-m-prev"></div>`
+    + `<div><label>Giảm (đồng)</label><input id="vcs-m-giam" type="number" min="1" value="${s.giam}"></div>`
+    + `<div><label>Đơn tối thiểu (đồng)</label><input id="vcs-m-min" type="number" min="1" value="${s.min}"></div>`
+    + `<div><label>Số lượt sử dụng</label><input id="vcs-m-luot" type="number" min="1" value="${s.luot}"></div><div></div>`
+    + `<div><label>Bắt đầu</label><input id="vcs-m-bd" type="datetime-local" value="${vcsToInput(s.batDau)}"></div>`
+    + `<div><label>Kết thúc</label><input id="vcs-m-kt" type="datetime-local" value="${vcsToInput(s.ketThuc)}"></div>`
+    + `</div><div class="vcs-actbar" style="justify-content:flex-end"><button class="sw-upload-btn" onclick="vcsCloseModal()">Hủy</button><button class="sw-upload-btn" id="vcs-m-save" style="background:var(--navy2);color:#fff;border-color:var(--navy2)" onclick="vcsSaveModal()">${m.mode === 'copy' ? 'Lưu vào nháp' : 'Lưu thay đổi'}</button></div></div>`;
+  el.style.display = 'flex';
+  vcsModalPrev();
+}
+function vcsModalPrev() {
+  const m = VCS.modal; if (!m) return;
+  const shopEl = document.getElementById('vcs-m-shop');
+  const shopId = shopEl ? shopEl.value : m.shopId;
+  const pre = vcsPrefixOf(shopId), hauTo = (document.getElementById('vcs-m-hauto') || {}).value || '';
+  const el = document.getElementById('vcs-m-prev');
+  if (el) el.textContent = 'Mã dự kiến: ' + (pre ? pre + hauTo : 'Shopee tự thêm 4 ký tự đầu của shop + ' + hauTo + ' (shop này chưa có mã để suy ra tiền tố)');
+}
+function vcsCloseModal() { VCS.modal = null; const el = document.getElementById('vcs-modal'); if (el) { el.style.display = 'none'; el.innerHTML = ''; } }
+async function vcsSaveModal() {
+  const m = VCS.modal; if (!m) return;
+  const g = id => (document.getElementById(id) || {}).value;
+  const spec = { tenMoi: (g('vcs-m-ten') || '').trim(), hauTo: (g('vcs-m-hauto') || '').trim().toUpperCase(), giam: Number(g('vcs-m-giam')), min: Number(g('vcs-m-min')), luot: Number(g('vcs-m-luot')), batDau: vcsFromInput(g('vcs-m-bd')), ketThuc: vcsFromInput(g('vcs-m-kt')) };
+  const btn = document.getElementById('vcs-m-save'); if (btn) { btn.disabled = true; btn.style.opacity = .6; }
+  try {
+    if (m.mode === 'copy') {
+      await vcsApi('voucher_add', Object.assign(spec, { toShopId: g('vcs-m-shop'), kenh: m.src.kenh, srcCode: m.src.code, srcName: m.src.name, srcId: m.src.id }));
+      vcsLog('📋 Đã thêm dòng nháp "' + spec.tenMoi + '" (' + spec.hauTo + ').', 'ok');
+    } else {
+      await vcsApi('voucher_update', Object.assign(spec, { ref: m.ref }));
+      vcsLog('✏️ Đã sửa dòng nháp "' + spec.tenMoi + '".', 'ok');
+    }
+    vcsCloseModal(); await vcsLoad(true);
+  } catch (e) { alert(e.message); if (btn) { btn.disabled = false; btn.style.opacity = ''; } }
+}
+
+async function vcsDelete(i) {
+  const d = VCS.state.draft[i]; if (!d) return;
+  if (!confirm(`Xóa dòng nháp "${d.tenMoi}" của ${d.shopName}?\n(Chỉ xóa dòng nháp trong Sheet, chưa tạo gì trên Shopee.)`)) return;
+  try { await vcsApi('voucher_delete', { ref: { row: d.row, shopId: d.shopId, hauTo: d.hauTo } }); vcsLog('🗑 Đã xóa dòng nháp "' + d.tenMoi + '".', 'ok'); await vcsLoad(true); }
+  catch (e) { alert(e.message); }
+}
+
+// ── Tạo mã thật ──
+async function vcsPush() {
+  if (VCS.busy) return;
+  const rows = [...VCS.sel].map(r => VCS.state.draft.find(d => d.row === r)).filter(d => d && !vcsDone(d));
+  if (!rows.length) { alert('Chưa tick dòng nào.'); return; }
+  const by = {}; rows.forEach(d => { by[d.shopName] = (by[d.shopName] || 0) + 1; });
+  const list = Object.keys(by).map(k => `• ${k}: ${by[k]} mã`).join('\n');
+  if (!confirm(`TẠO THẬT ${rows.length} mã giảm giá trên Shopee?\n\n${list}\n\nMã sẽ chạy theo ngày bắt đầu ghi trong bảng. Dashboard không tự hủy được mã sau khi tạo (cần hủy trên Shopee Seller Centre).`)) return;
+  vcsSetBusy(true); vcsStatus('⏳ Đang tạo mã trên Shopee...');
+  let ok = 0, bad = 0;
+  try {
+    for (let i = 0; i < rows.length; i += 8) {
+      const chunk = rows.slice(i, i + 8);
+      vcsLog(`⏳ Tạo đợt ${Math.floor(i / 8) + 1}/${Math.ceil(rows.length / 8)}: ${chunk.length} mã...`);
+      const j = await vcsApi('voucher_push', { rows: chunk.map(d => ({ row: d.row, shopId: d.shopId, hauTo: d.hauTo })) });
+      (j.results || []).forEach(r => { if (r.ok) ok++; else bad++; vcsLog((r.ok ? '✅ ' : '⚠ ') + 'Dòng ' + r.row + ': ' + r.text, r.ok ? 'ok' : 'err'); });
+    }
+    vcsLog(`🏁 Xong: ${ok} mã đã tạo${bad ? `, ${bad} dòng lỗi` : ''}. Hãy kiểm tra lại ở Shopee Seller Centre, mục Sắp diễn ra.`, bad ? 'warn' : 'ok');
+  } catch (e) { vcsLog('❌ ' + e.message + (ok ? ` (đã tạo ${ok} mã trước khi lỗi)` : ''), 'err'); alert(e.message); }
+  vcsSetBusy(false);
+  await vcsLoad(true);
+}
+</script>
+<!-- VOUCHER-CUA-SHOP-END -->
 
 </body>
 </html>
