@@ -28993,11 +28993,26 @@ function vcsLog(msg, type) {
 }
 function vcsClearLog() { const el = document.getElementById('vcs-log'); if (el) { el.innerHTML = ''; el.classList.remove('visible'); } }
 function vcsStatus(t) { const el = document.getElementById('vcs-status'); if (el) el.textContent = t; }
+// SetTon: link Web App nhúng sẵn (không phải bí mật). Các lệnh ĐỌC không cần mã DASH_KEY nên ai mở trang cũng xem được; lệnh GHI (đổi giá, gỡ, tạo/đẩy voucher) hỏi DASH_KEY 1 lần rồi nhớ trên trình duyệt đó.
+const SETTON_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycbzSvPg362RxlM_P1-hpS_g9Vqm5TqQNnuX1gu06g2hN79D-j5UUHdbhV1GfdYwZLeyM/exec';
+const SETTON_READ_ACTIONS = /^(dc_(programs|items|skus)|voucher_state)$/;
 function vcsCfg() {
-  try { const c = JSON.parse(localStorage.getItem(VCS_CFG_KEY) || '{}'); return (c && c.url && c.key) ? c : null; } catch (e) { return null; }
+  try { const c = JSON.parse(localStorage.getItem(VCS_CFG_KEY) || '{}') || {}; return { url: c.url || SETTON_URL_DEFAULT, key: c.key || '' }; } catch (e) { return { url: SETTON_URL_DEFAULT, key: '' }; }
 }
+// Cấu hình dùng cho 1 lệnh: lệnh đọc dùng luôn; lệnh ghi cần key (hỏi nếu máy này chưa có).
+function vcsCfgFor(action) {
+  const cfg = vcsCfg();
+  if (SETTON_READ_ACTIONS.test(action) || cfg.key) return cfg;
+  const key = prompt('Thao tác này GHI lên Shopee nên cần mã DASH_KEY (nhập 1 lần, trình duyệt này sẽ nhớ):', '');
+  if (key === null) return null;
+  if (key.trim().length < 12) { alert('DASH_KEY phải dài ít nhất 12 ký tự.'); return null; }
+  const c2 = { url: cfg.url, key: key.trim() };
+  try { localStorage.setItem(VCS_CFG_KEY, JSON.stringify(c2)); } catch (e) { }
+  return c2;
+}
+function vcsForgetKey() { try { localStorage.setItem(VCS_CFG_KEY, JSON.stringify({ url: vcsCfg().url })); } catch (e) { } }
 function vcsSetup() {
-  const cur = vcsCfg() || {};
+  const cur = vcsCfg();
   const url = prompt('URL Web App của SetTon (Apps Script, dạng https://script.google.com/macros/s/…/exec):', cur.url || '');
   if (url === null) return null;
   if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url.trim())) { alert('URL không đúng dạng https://script.google.com/macros/s/…/exec'); return null; }
@@ -29010,8 +29025,8 @@ function vcsSetup() {
   return cfg;
 }
 async function vcsApi(action, extra) {
-  const cfg = vcsCfg() || vcsSetup();
-  if (!cfg) throw new Error('Chưa cấu hình SetTon.');
+  const cfg = vcsCfgFor(action);
+  if (!cfg) throw new Error('Chưa nhập mã DASH_KEY nên chưa ghi được.');
   let j;
   try {
     const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action: action, key: cfg.key }, extra || {})) });
@@ -29019,7 +29034,7 @@ async function vcsApi(action, extra) {
   } catch (e) { throw new Error('Không gọi được SetTon (' + e.message + ') — kiểm tra URL và SetTon đã triển khai phiên bản có tính năng Voucher chưa.'); }
   if (!j || !j.ok) {
     const msg = (j && j.error) || 'SetTon báo lỗi không rõ';
-    if (/DASH_KEY/.test(msg)) { try { localStorage.removeItem(VCS_CFG_KEY); } catch (e) { } }
+    if (/DASH_KEY/.test(msg)) vcsForgetKey();
     throw new Error(msg);
   }
   return j;
@@ -29332,8 +29347,8 @@ function dcsBusy(b) {
   const el = document.getElementById('dcs-load-btn'); if (el) { el.disabled = b; el.style.opacity = b ? .6 : ''; }
 }
 async function dcsApi(action, extra) {
-  const cfg = vcsCfg() || vcsSetup();
-  if (!cfg) throw new Error('Chưa cấu hình SetTon.');
+  const cfg = vcsCfgFor(action);
+  if (!cfg) throw new Error('Chưa nhập mã DASH_KEY nên chưa ghi được.');
   let j, lastErr = null;
   // Chỉ các lệnh ĐỌC mới tự gọi lại khi lỗi mạng (Apps Script thỉnh thoảng từ chối bớt khi nhiều yêu cầu cùng lúc). Lệnh GHI (dc_update*) không bao giờ tự gọi lại.
   const tries = /^dc_(programs|items|skus)$/.test(action) ? 4 : 1;
@@ -29346,7 +29361,7 @@ async function dcsApi(action, extra) {
   if (lastErr) throw new Error('Không gọi được SetTon (' + lastErr.message + (tries > 1 ? ', đã thử ' + tries + ' lần' : '') + ') — kiểm tra mạng, URL SetTon và SetTon đã triển khai phiên bản có tính năng Giảm giá (dc_*) chưa.');
   if (!j || !j.ok) {
     const msg = (j && j.error) || 'SetTon báo lỗi không rõ';
-    if (/DASH_KEY/.test(msg)) { try { localStorage.removeItem(VCS_CFG_KEY); } catch (e) { } }
+    if (/DASH_KEY/.test(msg)) vcsForgetKey();
     throw new Error(msg);
   }
   return j;
