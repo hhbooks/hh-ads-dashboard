@@ -3444,6 +3444,28 @@
       <div style="font-size:18px;font-weight:700;color:var(--text1)">🏪 Chương Trình Của Shop</div>
     </div>
 
+    <div class="card" id="dcs-root">
+      <div class="card-title"><span class="dot"></span> Giảm Giá Của Shop — Lỗi Giá So Với SKU Tổng (đọc trực tiếp từ Shopee)</div>
+      <p class="vcs-note">Đọc các chương trình <b>Giảm giá của Shop</b> đang chạy và sắp diễn ra của tất cả shop qua SetTon, so <b>giá khuyến mãi</b> với giá bán trong <b>SKU Tổng</b> (combo = tổng các SKU thành phần). Dòng <b>Lỗi giá</b> mặc định lấy giá SKU Tổng; anh có thể sửa ô <b>Giá mới</b>, tick các dòng rồi bấm <b>Đổi giá lên Shopee</b>. Giá chỉ được ghi thật sau khi anh xác nhận, giá cũ lưu ở tab "Giảm giá - Nhật ký".</p>
+      <div class="vcs-toolbar">
+        <button class="sw-upload-btn" id="dcs-load-btn" onclick="dcsLoad()">📥 Tải từ Shopee</button>
+        <select id="dcs-shop" class="vcs-select" onchange="dcsSetFilter('shop',this.value)"><option value="all">Tất cả shop</option></select>
+        <select id="dcs-prog" class="vcs-select" onchange="dcsSetFilter('prog',this.value)"><option value="all">Tất cả chương trình</option></select>
+        <select id="dcs-st" class="vcs-select" onchange="dcsSetFilter('st',this.value)">
+          <option value="wrong">Chỉ lỗi giá</option>
+          <option value="all">Tất cả trạng thái</option>
+          <option value="ok">Đúng giá</option>
+          <option value="missing">Thiếu dữ liệu</option>
+        </select>
+        <input type="search" id="dcs-q" placeholder="🔍 Tìm tên sản phẩm hoặc SKU..." oninput="dcsSetFilter('q',this.value)">
+        <button class="sw-btn-sm neutral" onclick="vcsSetup()">⚙ Cấu hình SetTon</button>
+        <span id="dcs-status" class="vcs-status">Chưa tải dữ liệu.</span>
+      </div>
+      <div id="dcs-log" class="drive-log"></div>
+      <div id="dcs-body"></div>
+    </div>
+    <div id="dcs-modal" class="vcs-modal" style="display:none" onclick="if(event.target===this)dcsCloseModal()"></div>
+
     <div class="card">
       <div class="card-title"><span class="dot"></span> Đối Chiếu Giảm Giá (File Discount Shopee)</div>
       <p style="font-size:12px;color:var(--text2);margin:0 0 14px;line-height:1.6">
@@ -18874,6 +18896,7 @@ function showPage(name, el) {
   if (name === 'group-camp') renderGroupCampPage();
   if (name === 'auto-camp') renderAutoCampPage();
   if (name === 'mkt-voucher' && typeof vcsInit === 'function') vcsInit();
+  if (name === 'mkt-shop' && typeof dcsInit === 'function') dcsInit();
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -29227,6 +29250,345 @@ async function vcsPush() {
 }
 </script>
 <!-- VOUCHER-CUA-SHOP-END -->
+
+<!-- GIAM-GIA-CUA-SHOP-START (30/11/2026) -->
+<style>
+  /* Giảm giá của Shop (trang Chương Trình Của Shop): chỉ dùng #dcs-root / .dcs-*, tái dùng .vcs-table/.vcs-chip/.vcs-modal của khối Voucher, không đụng class dùng chung */
+  #page-mkt-shop { min-width:0; max-width:100%; }
+  #dcs-root { min-width:0; max-width:100%; margin-bottom:18px; }
+  #dcs-root .kpi-card { background:linear-gradient(135deg,#1b2a4e,#2b4a8f); border:none; border-top:3px solid #93c5fd; border-radius:18px; box-shadow:0 6px 24px rgba(27,42,78,.14); --text:#fff; --text2:#dbe4f3; }
+  #dcs-root .kpi-card.green { border-top-color:#86efac; }
+  #dcs-root .kpi-card.orange { border-top-color:#fdba74; }
+  #dcs-root .kpi-card.red { border-top-color:#fca5a5; }
+  #dcs-root .kpi-value { font-size:28px; }
+  #dcs-root .vcs-note { font-size:13px; color:var(--text2); line-height:1.7; margin:0 0 14px; }
+  #dcs-root .vcs-toolbar { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  #dcs-root .vcs-status { font-size:13px; color:var(--text2); }
+  #dcs-root .vcs-select { border:1px solid var(--gray3); border-radius:8px; padding:8px 12px; font-size:14px; background:#fff; color:var(--text); box-sizing:border-box; max-width:100%; }
+  #dcs-root .vcs-toolbar input[type=search] { border:1px solid var(--gray3); border-radius:8px; padding:8px 12px; font-size:14px; min-width:220px; box-sizing:border-box; }
+  #dcs-root .dcs-price { width:96px; border:1px solid var(--gray3); border-radius:6px; padding:6px 8px; font-size:14px; text-align:center; box-sizing:border-box; }
+  #dcs-root .dcs-price.dcs-edited { border-color:#c43d2c; background:#fff7f5; }
+  #dcs-root .dcs-name { max-width:320px; }
+  #dcs-root .dcs-prog { font-size:12px; color:var(--text2); margin-top:3px; }
+  .dcs-confirm-table { width:100%; border-collapse:collapse; font-size:13px; margin:8px 0 12px; }
+  .dcs-confirm-table th, .dcs-confirm-table td { border:1px solid #e2e8f0; padding:6px 8px; text-align:left; }
+  .dcs-confirm-table th { background:#edf2f8; }
+  .dcs-confirm-table td.n { text-align:center; white-space:nowrap; }
+</style>
+<script>
+// ══ GIẢM GIÁ CỦA SHOP — đọc trực tiếp từ Shopee (SetTon action dc_*), so với SKU Tổng, sửa giá ngay trên dashboard ══
+// Giá đúng = Σ giá bán SKU Tổng × số lượng combo (cùng quy tắc đối chiếu file discount bên dưới). Ghi lên Shopee chỉ khi anh xác nhận.
+const DCS = {
+  busy: false, loaded: false, shops: [], progs: [], rows: [], sel: new Set(), edit: {}, limit: 200,
+  f: { shop: 'all', prog: 'all', st: 'wrong', q: '' }, map: null, byIdSp: null, catalog: null
+};
+const DCS_FIRST_KEY = 'h2_dcs_first_write_ok';
+
+function dcsLog(msg, type) {
+  const el = document.getElementById('dcs-log'); if (!el) return;
+  el.classList.add('visible');
+  const line = document.createElement('div'); line.textContent = '[' + new Date().toLocaleTimeString('vi-VN') + '] ' + msg;
+  if (type === 'err') line.style.color = 'var(--red)'; else if (type === 'ok') line.style.color = 'var(--green)'; else if (type === 'warn') line.style.color = 'var(--orange)';
+  el.appendChild(line); el.scrollTop = el.scrollHeight;
+}
+function dcsStatus(t) { const el = document.getElementById('dcs-status'); if (el) el.textContent = t; }
+function dcsBusy(b) {
+  DCS.busy = b;
+  const el = document.getElementById('dcs-load-btn'); if (el) { el.disabled = b; el.style.opacity = b ? .6 : ''; }
+}
+async function dcsApi(action, extra) {
+  const cfg = vcsCfg() || vcsSetup();
+  if (!cfg) throw new Error('Chưa cấu hình SetTon.');
+  let j;
+  try {
+    const resp = await fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ action: action, key: cfg.key }, extra || {})) });
+    j = await resp.json();
+  } catch (e) { throw new Error('Không gọi được SetTon (' + e.message + ') — kiểm tra URL và SetTon đã triển khai phiên bản có tính năng Giảm giá (dc_*) chưa.'); }
+  if (!j || !j.ok) {
+    const msg = (j && j.error) || 'SetTon báo lỗi không rõ';
+    if (/DASH_KEY/.test(msg)) { try { localStorage.removeItem(VCS_CFG_KEY); } catch (e) { } }
+    throw new Error(msg);
+  }
+  return j;
+}
+const dcsMoney = n => (n == null || n === '' || isNaN(n)) ? '—' : Number(n).toLocaleString('vi-VN');
+
+function dcsInit() { if (!DCS.loaded) dcsRender(); }
+
+// Chạy tối đa n tác vụ song song, giữ thứ tự báo tiến độ.
+async function dcsPool(items, n, fn) {
+  let next = 0, done = 0;
+  const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const i = next++; await fn(items[i], i); done++; }
+  });
+  await Promise.all(workers);
+  return done;
+}
+
+async function dcsLoad() {
+  if (DCS.busy) return;
+  dcsBusy(true);
+  const el = document.getElementById('dcs-log'); if (el) { el.innerHTML = ''; }
+  try {
+    dcsStatus('⏳ Đang tải Map Salework và Danh Mục SKU...');
+    DCS.map = await sharedLoadSaleworkMap(true);
+    DCS.byIdSp = SHARED.saleworkByIdSp || new Map();
+    if (!DCS.map) throw new Error('Chưa có Map Salework — vào Tổng Quan Tồn Kho để tải lên trước.');
+    try {
+      const snap = await db.collection('sku_catalog').doc('all').get();
+      const data = snap.exists ? snap.data() : null;
+      if (data && data.itemsJson) { try { DCS.catalog = JSON.parse(data.itemsJson); } catch (e) { DCS.catalog = {}; } } else { DCS.catalog = (data && data.items) ? data.items : {}; }
+    } catch (e) { DCS.catalog = {}; dcsLog('❌ Lỗi tải Danh Mục SKU: ' + e.message, 'err'); }
+    if (!Object.keys(DCS.catalog || {}).length) dcsLog('⚠ Danh Mục SKU đang rỗng — vào Tổng Quan Tồn Kho bấm "Đồng Bộ SKU Tổng" trước.', 'warn');
+
+    dcsStatus('⏳ Đang đọc danh sách chương trình từ Shopee...');
+    const p = await dcsApi('dc_programs');
+    DCS.shops = p.shops; DCS.progs = p.programs;
+    (p.errors || []).forEach(e => dcsLog('⚠ ' + e, 'warn'));
+    dcsLog('Có ' + DCS.progs.length + ' chương trình đang chạy hoặc sắp diễn ra ở ' + DCS.shops.length + ' shop.', 'ok');
+
+    const progData = {};
+    await dcsPool(DCS.progs, 3, async (pg, i) => {
+      dcsStatus('⏳ Đọc sản phẩm chương trình ' + (i + 1) + '/' + DCS.progs.length + '...');
+      try { progData[pg.shopId + '|' + pg.id] = (await dcsApi('dc_items', { shopId: pg.shopId, discountId: pg.id })).items; }
+      catch (e) { progData[pg.shopId + '|' + pg.id] = []; dcsLog('❌ ' + pg.shopName + ' — "' + pg.name + '": ' + e.message, 'err'); }
+    });
+
+    // SKU Shopee của từng sản phẩm (gộp các chương trình cùng shop).
+    const need = {};
+    DCS.progs.forEach(pg => (progData[pg.shopId + '|' + pg.id] || []).forEach(it => { (need[pg.shopId] = need[pg.shopId] || new Set()).add(it.itemId); }));
+    const chunks = [];
+    Object.keys(need).forEach(sid => { const ids = Array.from(need[sid]); for (let i = 0; i < ids.length; i += 40) chunks.push({ shopId: sid, ids: ids.slice(i, i + 40) }); });
+    const skus = {};
+    await dcsPool(chunks, 3, async (c, i) => {
+      dcsStatus('⏳ Đọc mã SKU Shopee ' + (i + 1) + '/' + chunks.length + '...');
+      try { const r = await dcsApi('dc_skus', { shopId: c.shopId, itemIds: c.ids }); Object.keys(r.skus).forEach(k => { skus[c.shopId + '|' + k] = r.skus[k]; }); }
+      catch (e) { dcsLog('❌ Không đọc được SKU (' + c.ids.length + ' sản phẩm): ' + e.message, 'err'); }
+    });
+
+    DCS.rows = [];
+    DCS.progs.forEach(pg => (progData[pg.shopId + '|' + pg.id] || []).forEach(it => {
+      const rec = skus[pg.shopId + '|' + it.itemId] || { sku: '', models: {} };
+      const base = { shopId: pg.shopId, shopName: pg.shopName, progId: pg.id, progName: pg.name, progStatus: pg.status, itemId: it.itemId, name: it.name };
+      if (it.models && it.models.length) {
+        it.models.forEach(m => DCS.rows.push(dcsMakeRow(base, { modelId: m.modelId, modelName: m.name, sku: (rec.models || {})[m.modelId] || '', orig: m.orig, promo: m.promo })));
+      } else {
+        DCS.rows.push(dcsMakeRow(base, { modelId: '', modelName: '', sku: rec.sku || '', orig: it.orig, promo: it.promo }));
+      }
+    }));
+    DCS.sel = new Set(); DCS.edit = {}; DCS.limit = 200; DCS.loaded = true;
+    DCS.rows.forEach(r => { r.itemIdStr = r.itemId; });
+    dcsFillSelects();
+    const wrong = DCS.rows.filter(r => r.status === 'wrong').length;
+    dcsLog('✅ Xong: ' + DCS.rows.length + ' dòng giá, ' + wrong + ' dòng lỗi giá.', wrong ? 'warn' : 'ok');
+    dcsStatus('✅ Đã cập nhật ' + new Date().toLocaleTimeString('vi-VN'));
+    dcsRender();
+  } catch (e) {
+    dcsStatus('❌ Lỗi tải dữ liệu'); dcsLog('❌ ' + e.message, 'err'); alert('Không tải được: ' + e.message);
+  } finally { dcsBusy(false); }
+}
+
+// Giá đúng theo SKU Tổng — cùng quy tắc mktCompare: Tầng 1 mã SKU khớp "Mã phân loại" trong Map Salework; Tầng 2 qua ID sản phẩm Shopee
+// (chỉ khi sản phẩm gom về đúng 1 dòng Salework); giá = Σ giaBan × số lượng combo.
+function dcsMakeRow(base, x) {
+  const r = Object.assign({}, base, x);
+  r.key = [r.shopId, r.progId, r.itemId, r.modelId].join('|');
+  let comps = r.sku ? DCS.map.get(String(r.sku).trim()) : null, viaId = false, unlinked = false;
+  if ((!comps || !comps.length) && DCS.byIdSp && DCS.byIdSp.has(String(r.itemId))) {
+    const c = DCS.byIdSp.get(String(r.itemId));
+    if (c.length === 1) { comps = c; viaId = true; } else unlinked = true;
+  }
+  r.viaId = viaId; r.skuLabel = ''; r.proposed = null; r.note = '';
+  if (unlinked) { r.state = 'unlinked'; r.skuLabel = '⚠ Chưa liên kết'; }
+  else if (!comps || !comps.length) { r.state = 'unmatched'; r.skuLabel = '—'; }
+  else {
+    r.skuLabel = comps.map(c => c.maSalework).join(' + ');
+    let sum = 0, missing = false;
+    for (const c of comps) {
+      const it = DCS.catalog ? DCS.catalog[c.maSalework] : null;
+      const gb = it ? Number(it.giaBan) || 0 : 0;
+      if (!it || !gb) { missing = true; break; }
+      sum += gb * (c.comboQty || 1);
+    }
+    if (missing) r.state = 'missing-price'; else { r.state = 'priced'; r.proposed = sum; }
+  }
+  dcsSetStatus(r);
+  return r;
+}
+function dcsSetStatus(r) {
+  if (r.state === 'priced') {
+    if (Number(r.promo) === r.proposed) r.status = 'ok';
+    else if (Number(r.orig) && r.proposed >= Number(r.orig)) r.status = 'orig-low';
+    else r.status = 'wrong';
+  } else r.status = r.state;
+}
+
+function dcsFillSelects() {
+  const s = document.getElementById('dcs-shop'); if (!s) return;
+  const keep = DCS.f.shop;
+  s.innerHTML = '<option value="all">Tất cả shop</option>' + DCS.shops.map(x => `<option value="${vcsEsc(x.id)}">${vcsEsc(x.name)}</option>`).join('');
+  s.value = DCS.shops.some(x => x.id === keep) ? keep : 'all'; DCS.f.shop = s.value;
+  dcsFillProgs();
+}
+function dcsFillProgs() {
+  const s = document.getElementById('dcs-prog'); if (!s) return;
+  const list = DCS.progs.filter(p => DCS.f.shop === 'all' || p.shopId === DCS.f.shop);
+  s.innerHTML = '<option value="all">Tất cả chương trình</option>' + list.map(p => `<option value="${vcsEsc(p.shopId + '|' + p.id)}">${vcsEsc(p.name)}${DCS.f.shop === 'all' ? ' — ' + vcsEsc(p.shopName) : ''}${p.status === 'upcoming' ? ' (sắp diễn ra)' : ''}</option>`).join('');
+  s.value = list.some(p => p.shopId + '|' + p.id === DCS.f.prog) ? DCS.f.prog : 'all'; DCS.f.prog = s.value;
+}
+function dcsSetFilter(k, v) {
+  DCS.f[k] = v; DCS.limit = 200;
+  if (k === 'shop') dcsFillProgs();
+  dcsRender();
+}
+
+function dcsBaseRows() {
+  return DCS.rows.filter(r => (DCS.f.shop === 'all' || r.shopId === DCS.f.shop) && (DCS.f.prog === 'all' || (r.shopId + '|' + r.progId) === DCS.f.prog));
+}
+function dcsFiltered() {
+  const q = DCS.f.q.trim().toLowerCase();
+  return dcsBaseRows().filter(r => {
+    if (DCS.f.st === 'wrong' && r.status !== 'wrong') return false;
+    if (DCS.f.st === 'ok' && r.status !== 'ok') return false;
+    if (DCS.f.st === 'missing' && !['missing-price', 'unmatched', 'unlinked', 'orig-low'].includes(r.status)) return false;
+    if (q && !((r.name || '') + ' ' + (r.modelName || '') + ' ' + (r.sku || '') + ' ' + (r.skuLabel || '')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+// Giá mới sẽ ghi: ô sửa tay (nếu có) hoặc giá SKU Tổng khi dòng lỗi giá.
+function dcsNewPrice(r) {
+  if (Object.prototype.hasOwnProperty.call(DCS.edit, r.key)) return DCS.edit[r.key];
+  return r.status === 'wrong' ? r.proposed : null;
+}
+function dcsChangeable(r) { const p = dcsNewPrice(r); return p != null && p > 0 && Number(p) !== Number(r.promo); }
+
+const DCS_CHIP = {
+  ok: '<span class="vcs-chip ok">Đúng giá</span>',
+  wrong: '<span class="vcs-chip err">Lỗi giá</span>',
+  'orig-low': '<span class="vcs-chip wait" title="Giá SKU Tổng cao hơn hoặc bằng giá gốc đang niêm yết — Shopee không cho giá khuyến mãi ≥ giá gốc. Hãy sửa giá gốc sản phẩm trước.">Giá gốc thấp hơn</span>',
+  'missing-price': '<span class="vcs-chip wait">Thiếu giá SKU Tổng</span>',
+  unmatched: '<span class="vcs-chip wait">Không thấy mã</span>',
+  unlinked: '<span class="vcs-chip wait" title="Sản phẩm có nhiều SKU nhưng phân loại này chưa liên kết trong Salework">Chưa liên kết</span>'
+};
+
+function dcsRender() {
+  const body = document.getElementById('dcs-body'); if (!body) return;
+  if (!DCS.loaded) { body.innerHTML = '<div class="vcs-empty">Bấm "Tải từ Shopee" để đọc các chương trình Giảm giá của Shop và so giá với SKU Tổng. Lần đầu có thể mất 1–2 phút.</div>'; return; }
+  const base = dcsBaseRows();
+  const cnt = k => base.filter(r => r.status === k).length;
+  const miss = base.filter(r => ['missing-price', 'unmatched', 'unlinked', 'orig-low'].includes(r.status)).length;
+  const kpi = (cls, label, val, sub) => `<div class="kpi-card ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+  let h = '<div class="kpi-grid" style="margin-bottom:6px">'
+    + kpi('navy', 'Tổng dòng giá', base.length.toLocaleString('vi-VN'), 'Sản phẩm / phân loại đang trong chương trình')
+    + kpi('red', 'Lỗi giá', cnt('wrong').toLocaleString('vi-VN'), 'Giá khuyến mãi khác giá SKU Tổng')
+    + kpi('green', 'Đúng giá', cnt('ok').toLocaleString('vi-VN'), 'Khớp giá SKU Tổng')
+    + kpi('orange', 'Thiếu dữ liệu', miss.toLocaleString('vi-VN'), 'Không so được hoặc không áp dụng được')
+    + '</div>';
+  const rows = dcsFiltered();
+  const shown = rows.slice(0, DCS.limit);
+  const wrongList = rows.filter(dcsChangeable);
+  const allOn = wrongList.length && wrongList.every(r => DCS.sel.has(r.key));
+  h += '<div class="vcs-section"><div class="vcs-section-sub">Hiện ' + shown.length.toLocaleString('vi-VN') + '/' + rows.length.toLocaleString('vi-VN') + ' dòng. Sửa ô "Giá mới" hoặc để giá SKU Tổng, tick các dòng cần đổi rồi bấm "Đổi giá lên Shopee".</div>';
+  if (!rows.length) h += '<div class="vcs-wrap"><div class="vcs-empty">Không có dòng nào khớp bộ lọc.</div></div>';
+  else {
+    h += '<div class="vcs-wrap"><table class="vcs-table"><thead><tr>'
+      + `<th style="width:44px"><input type="checkbox" ${allOn ? 'checked' : ''} ${wrongList.length ? '' : 'disabled'} onchange="dcsSelAll(this.checked)" title="Chọn tất cả dòng có giá mới đang hiện"></th>`
+      + '<th class="vcs-l">Sản phẩm</th><th>SKU Shopee</th><th>SKU Tổng</th><th>Giá gốc</th><th>Giá KM hiện tại</th><th>Giá đúng (SKU Tổng)</th><th>Chênh lệch</th><th>Giá mới</th><th>Trạng thái</th></tr></thead><tbody>';
+    shown.forEach(r => {
+      const np = dcsNewPrice(r), edited = Object.prototype.hasOwnProperty.call(DCS.edit, r.key);
+      const diff = (r.proposed != null) ? (r.proposed - Number(r.promo)) : null;
+      const canTick = dcsChangeable(r);
+      h += `<tr><td><input type="checkbox" data-k="${vcsEsc(r.key)}" ${canTick ? '' : 'disabled'} ${DCS.sel.has(r.key) && canTick ? 'checked' : ''} onchange="dcsSelRow(this.dataset.k,this.checked)"></td>`
+        + `<td class="vcs-l dcs-name"><b>${vcsEsc(r.name)}</b>${r.modelName ? `<div class="vcs-sub">Phân loại: ${vcsEsc(r.modelName)}</div>` : ''}<div class="dcs-prog">${vcsEsc(r.shopName)} · ${vcsEsc(r.progName)}${r.progStatus === 'upcoming' ? ' (sắp diễn ra)' : ''}</div></td>`
+        + `<td>${vcsEsc(r.sku || '—')}${r.viaId ? '<div class="vcs-sub">(qua ID sản phẩm)</div>' : ''}</td><td>${vcsEsc(r.skuLabel)}</td>`
+        + `<td>${dcsMoney(r.orig)}</td><td><b>${dcsMoney(r.promo)}</b></td><td>${r.proposed != null ? '<b>' + dcsMoney(r.proposed) + '</b>' : '—'}</td>`
+        + `<td>${diff == null ? '—' : (typeof mktFmtChenhLech === 'function' ? mktFmtChenhLech(diff) : dcsMoney(diff))}</td>`
+        + `<td><input class="dcs-price ${edited ? 'dcs-edited' : ''}" type="number" min="1" step="1" data-k="${vcsEsc(r.key)}" value="${np != null ? np : ''}" placeholder="—" onchange="dcsEditPrice(this.dataset.k,this.value)"></td>`
+        + `<td>${DCS_CHIP[r.status] || ''}</td></tr>`;
+    });
+    h += '</tbody></table></div>';
+    if (rows.length > shown.length) h += `<div class="vcs-actbar"><button class="sw-btn-sm neutral" onclick="dcsMore()">Hiện thêm ${Math.min(200, rows.length - shown.length)} dòng</button></div>`;
+  }
+  h += `<div class="vcs-actbar"><button class="sw-upload-btn" id="dcs-push-btn" style="background:var(--navy2);color:#fff;border-color:var(--navy2)" onclick="dcsPush()">🚀 Đổi giá lên Shopee (<span id="dcs-sel-n">${dcsSelCount()}</span>)</button><span class="vcs-status">Chỉ đổi các dòng đã tick. Giá cũ được ghi vào tab "Giảm giá - Nhật ký" để hoàn lại.</span></div></div>`;
+  body.innerHTML = h;
+}
+function dcsMore() { DCS.limit += 200; dcsRender(); }
+function dcsSelCount() { return DCS.rows.filter(r => DCS.sel.has(r.key) && dcsChangeable(r)).length; }
+function dcsSelRow(k, on) { if (on) DCS.sel.add(k); else DCS.sel.delete(k); const n = document.getElementById('dcs-sel-n'); if (n) n.textContent = dcsSelCount(); }
+function dcsSelAll(on) {
+  if (!on) DCS.sel = new Set(); else dcsFiltered().filter(dcsChangeable).forEach(r => DCS.sel.add(r.key));
+  dcsRender();
+}
+function dcsEditPrice(k, v) {
+  const r = DCS.rows.find(x => x.key === k); if (!r) return;
+  const s = String(v).trim();
+  if (s === '') { delete DCS.edit[k]; DCS.sel.delete(k); }
+  else {
+    const n = Number(s);
+    if (!isFinite(n) || n <= 0 || Math.floor(n) !== n) { alert('Giá mới phải là số nguyên dương (đồng).'); dcsRender(); return; }
+    DCS.edit[k] = n; if (dcsChangeable(r)) DCS.sel.add(k);
+  }
+  dcsRender();
+}
+
+// ── Đổi giá: hộp xác nhận → ghi theo từng chương trình → đọc lại ──
+function dcsCloseModal() { const el = document.getElementById('dcs-modal'); if (el) { el.style.display = 'none'; el.innerHTML = ''; } }
+function dcsPush() {
+  if (DCS.busy) return;
+  let list = DCS.rows.filter(r => DCS.sel.has(r.key) && dcsChangeable(r));
+  if (!list.length) { alert('Chưa tick dòng nào có giá mới khác giá hiện tại.'); return; }
+  const firstTime = !localStorage.getItem(DCS_FIRST_KEY);
+  let note = '';
+  if (firstTime && list.length > 1) { note = `<div class="vcs-modal-sub" style="background:#fff7ed;border:1px solid #fdba74;border-radius:8px;padding:8px 10px">Đây là lần đổi giá đầu tiên trên dashboard: để an toàn, em chỉ gửi <b>1 dòng đầu</b> (${list.length - 1} dòng còn lại giữ tick, đổi sau khi dòng này thành công).</div>`; list = list.slice(0, 1); }
+  const byProg = {};
+  list.forEach(r => { const k = r.shopId + '|' + r.progId; (byProg[k] = byProg[k] || { shop: r.shopName, prog: r.progName, n: 0 }).n++; });
+  const sumTxt = Object.keys(byProg).map(k => `<li><b>${vcsEsc(byProg[k].shop)}</b> — ${vcsEsc(byProg[k].prog)}: ${byProg[k].n} dòng</li>`).join('');
+  const preview = list.slice(0, 15).map(r => `<tr><td>${vcsEsc(r.name)}${r.modelName ? ' — ' + vcsEsc(r.modelName) : ''}</td><td class="n">${dcsMoney(r.promo)}</td><td class="n"><b>${dcsMoney(dcsNewPrice(r))}</b></td></tr>`).join('');
+  const el = document.getElementById('dcs-modal'); if (!el) return;
+  el.innerHTML = `<div class="vcs-modal-box"><div class="vcs-modal-title">Đổi giá khuyến mãi lên Shopee?</div>`
+    + `<div class="vcs-modal-sub">Sẽ ghi thật lên Shopee <b>${list.length}</b> dòng giá (chương trình đang chạy: giá đổi có hiệu lực ngay):<ul style="margin:6px 0 0 18px">${sumTxt}</ul></div>${note}`
+    + `<table class="dcs-confirm-table"><thead><tr><th>Sản phẩm</th><th>Giá cũ</th><th>Giá mới</th></tr></thead><tbody>${preview}</tbody></table>`
+    + (list.length > 15 ? `<div class="vcs-sub">… và ${list.length - 15} dòng khác.</div>` : '')
+    + `<div class="vcs-actbar" style="justify-content:flex-end"><button class="sw-btn-sm neutral" onclick="dcsCloseModal()">Hủy</button><button class="sw-upload-btn" style="background:var(--navy2);color:#fff;border-color:var(--navy2)" onclick="dcsConfirmPush()">Đồng ý, đổi giá</button></div></div>`;
+  DCS._pending = list.map(r => r.key);
+  el.style.display = 'flex';
+}
+async function dcsConfirmPush() {
+  const keys = DCS._pending || []; dcsCloseModal();
+  const list = DCS.rows.filter(r => keys.includes(r.key));
+  if (!list.length || DCS.busy) return;
+  dcsBusy(true);
+  let ok = 0, bad = 0;
+  try {
+    const groups = {};
+    list.forEach(r => { const k = r.shopId + '|' + r.progId; (groups[k] = groups[k] || []).push(r); });
+    for (const gk of Object.keys(groups)) {
+      const rows = groups[gk];
+      for (let i = 0; i < rows.length; i += 30) {
+        const part = rows.slice(i, i + 30);
+        dcsStatus('⏳ Đang đổi giá ' + (ok + bad + 1) + '/' + list.length + '...');
+        let res;
+        try {
+          res = await dcsApi('dc_update', { shopId: part[0].shopId, discountId: part[0].progId, changes: part.map(r => ({ itemId: r.itemId, modelId: r.modelId, price: dcsNewPrice(r), expectOld: r.promo })) });
+        } catch (e) { part.forEach(r => { bad++; dcsLog('❌ ' + r.name + (r.modelName ? ' — ' + r.modelName : '') + ': ' + e.message, 'err'); }); continue; }
+        res.results.forEach(x => {
+          const r = part[x.idx];
+          const label = r.name + (r.modelName ? ' — ' + r.modelName : '');
+          if (x.ok) {
+            ok++; dcsLog('✅ ' + label + ': ' + x.text, /CHÚ Ý/.test(x.text) ? 'warn' : 'ok');
+            if (!x.text.startsWith('Giá đã đúng')) { r.promo = x.newPrice; }
+            delete DCS.edit[r.key]; DCS.sel.delete(r.key); dcsSetStatus(r);
+            try { localStorage.setItem(DCS_FIRST_KEY, '1'); } catch (e) { }
+          } else { bad++; dcsLog('❌ ' + label + ': ' + x.text, 'err'); }
+        });
+      }
+    }
+    dcsLog('🏁 Xong: ' + ok + ' dòng đã đổi giá, ' + bad + ' dòng không đổi. Kiểm tra lại trên Shopee Seller Centre.', bad ? 'warn' : 'ok');
+    dcsStatus(bad ? '⚠ Có dòng không đổi được — xem nhật ký' : '✅ Đã đổi giá ' + new Date().toLocaleTimeString('vi-VN'));
+  } finally { dcsBusy(false); dcsRender(); }
+}
+</script>
+<!-- GIAM-GIA-CUA-SHOP-END -->
 
 </body>
 </html>
