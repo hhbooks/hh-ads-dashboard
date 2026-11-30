@@ -29446,13 +29446,22 @@ async function dcsLoad() {
 function dcsMakeRow(base, x) {
   const r = Object.assign({}, base, x);
   r.key = [r.shopId, r.progId, r.itemId, r.modelId].join('|');
-  // Tầng 1: "Mã phân loại" trong MAP SW là ID phân loại của Shopee (số) → tra theo modelId; dự phòng thêm theo mã SKU chữ.
-  let comps = null, viaId = false, unlinked = false;
-  if (r.modelId) comps = DCS.map.get(String(r.modelId).trim());
-  if ((!comps || !comps.length) && r.sku) comps = DCS.map.get(String(r.sku).trim());
-  if ((!comps || !comps.length) && DCS.byIdSp && DCS.byIdSp.has(String(r.itemId))) {
+  // Cùng chuỗi ghép với "Cập Nhật Tồn" (tonComputeStockForRow):
+  //  1) "Mã phân loại" trong MAP SW = ID phân loại Shopee (số); sản phẩm không có phân loại thì khoá là ID sản phẩm. Một khoá có thể gồm nhiều dòng = combo.
+  //  2) Dự phòng: mã SKU chữ làm khoá.
+  //  3) Dự phòng theo ID sản phẩm — CHỈ cho dòng không có phân loại và chỉ khi toàn bộ dòng MAP SW của ID đó cùng 1 "Mã phân loại" (tránh gán nhầm phân loại khác).
+  //  4) Dự phòng cuối: mã SKU Shopee trùng đúng 1 mã trong SKU Tổng → coi là 1 SKU, số lượng 1.
+  let comps = null, viaId = '', unlinked = false;
+  const byKey = k => { const c = (k != null && String(k).trim() !== '') ? DCS.map.get(String(k).trim()) : null; return (c && c.length) ? c : null; };
+  comps = byKey(r.modelId || r.itemId);
+  if (!comps) comps = byKey(r.sku);
+  if (!comps && !r.modelId && DCS.byIdSp && DCS.byIdSp.has(String(r.itemId))) {
     const c = DCS.byIdSp.get(String(r.itemId));
-    if (c.length === 1) { comps = c; viaId = true; } else unlinked = true;
+    if (c.length && new Set(c.map(x => x.maPhanLoai)).size === 1) { comps = c; viaId = 'ID sản phẩm'; } else unlinked = true;
+  }
+  if (!comps) {
+    const sk = r.sku ? String(r.sku).trim() : '';
+    if (sk && DCS.catalog && DCS.catalog[sk]) { comps = [{ maSalework: sk, comboQty: 1 }]; viaId = 'mã SKU trùng SKU Tổng'; unlinked = false; }
   }
   r.viaId = viaId; r.skuLabel = ''; r.proposed = null; r.proposedOrig = null; r.note = '';
   if (unlinked) { r.state = 'unlinked'; r.skuLabel = '⚠ Chưa liên kết'; }
@@ -29584,7 +29593,7 @@ function dcsRender() {
     shown.forEach(r => {
       const sk = dcsSelKey(r), canTick = dcsCan(r);
       const nameCell = `<td class="vcs-l dcs-name"><b>${vcsEsc(r.name)}</b>${r.modelName ? `<div class="vcs-sub">Phân loại: ${vcsEsc(r.modelName)}</div>` : ''}<div class="dcs-prog">${vcsEsc(r.shopName)} · ${vcsEsc(r.progName)}${r.progStatus === 'upcoming' ? ' (sắp diễn ra)' : ''}${om && progCount[sk] > 1 ? ' +' + (progCount[sk] - 1) + ' chương trình khác' : ''}</div></td>`;
-      const skuCells = `<td>${vcsEsc(r.sku || '—')}${r.viaId ? '<div class="vcs-sub">(qua ID sản phẩm)</div>' : ''}</td><td>${vcsEsc(r.skuLabel)}</td>`;
+      const skuCells = `<td>${vcsEsc(r.sku || '—')}${r.viaId ? '<div class="vcs-sub">(qua ' + vcsEsc(r.viaId) + ')</div>' : ''}</td><td>${vcsEsc(r.skuLabel)}</td>`;
       const chk = `<td><input type="checkbox" data-k="${vcsEsc(sk)}" ${canTick ? '' : 'disabled'} ${sel.has(sk) && canTick ? 'checked' : ''} onchange="dcsSelRow(this.dataset.k,this.checked)"></td>`;
       if (om) {
         const np = dcsNewOrig(r), edited = Object.prototype.hasOwnProperty.call(DCS.editO, sk);
