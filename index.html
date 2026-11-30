@@ -29306,6 +29306,10 @@ const DCS_FIRST_KEY_O = 'h2_dcs_first_orig_write_ok';
 const DCS_FIRST_KEY_R = 'h2_dcs_first_remove_ok';
 const dcsOrigMode = () => DCS.f.st === 'origwrong';
 const dcsRemMode = () => DCS.f.st === 'origlow';
+// Mã SKU Tổng mà giá (Giá Bán / Giá Bìa) ĐÃ là giá cả combo: 'Số lượng combo' trong MAP SW chỉ để trừ tồn, không nhân vào giá.
+// Căn cứ: giá đang chạy trên Shopee của các mã này bằng đúng giá SKU Tổng × 1 (anh Tân xác nhận VS1036-KM-01 ngày 30/11/2026). Thêm/bớt mã tại đây.
+const DCS_NO_MULT = new Set(['VS1036-KM-01', 'S600PRO-XDN-01', 'S600PRO-CA-01', 'S600PRO-HON-01', 'S600PRO-TIN-01', 'S600PRO-VAN-01', 'S600PRO-VAD-01', 'S600PRO-XD-01', 'S600PRO-XL-01', 'S600PRO-XLN-01']);
+const dcsComboMul = c => DCS_NO_MULT.has(String(c.maSalework)) ? 1 : (c.comboQty || 1);
 const dcsOKey = r => [r.shopId, r.itemId, r.modelId].join('|');
 
 function dcsLog(msg, type) {
@@ -29482,9 +29486,10 @@ function dcsMakeRow(base, x) {
     for (const c of comps) {
       const it = DCS.catalog ? DCS.catalog[c.maSalework] : null;
       const gb = it ? Number(it.giaBan) || 0 : 0;
-      if (!it || !gb) missing = true; else sum += gb * (c.comboQty || 1);
+      const mul = dcsComboMul(c);
+      if (!it || !gb) missing = true; else sum += gb * mul;
       const gbia = it ? Number(it.giaBia) || 0 : 0;   // "Giá Bìa" = giá gốc chuẩn (cùng cách tính của mktCompare)
-      if (!it || !gbia) missBia = true; else sumBia += gbia * (c.comboQty || 1);
+      if (!it || !gbia) missBia = true; else sumBia += gbia * mul;
     }
     if (missing) r.state = 'missing-price'; else { r.state = 'priced'; r.proposed = sum; }
     if (!missBia) r.proposedOrig = sumBia;
