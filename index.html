@@ -3449,6 +3449,7 @@
       <p class="vcs-note">Đọc các chương trình <b>Giảm giá của Shop</b> đang chạy và sắp diễn ra của tất cả shop qua SetTon, so <b>giá khuyến mãi</b> với giá bán trong <b>SKU Tổng</b> (combo = tổng các SKU thành phần). Dòng <b>Lỗi giá</b> mặc định lấy giá SKU Tổng; anh có thể sửa ô <b>Giá mới</b>, tick các dòng rồi bấm <b>Đổi giá lên Shopee</b>. Giá chỉ được ghi thật sau khi anh xác nhận, giá cũ lưu ở tab "Giảm giá - Nhật ký".</p>
       <div class="vcs-toolbar">
         <button class="sw-upload-btn" id="dcs-load-btn" onclick="dcsLoad()">📥 Tải từ Shopee</button>
+        <button class="sw-btn-sm neutral" id="dcs-refresh-btn" onclick="dcsRefreshSkus()" title="Bỏ mã SKU đã nhớ và đọc lại toàn bộ từ Shopee (chậm hơn). Dùng khi vừa sửa mã SKU trên Shopee.">🔄 Đọc lại mã SKU</button>
         <select id="dcs-shop" class="vcs-select" onchange="dcsSetFilter('shop',this.value)"><option value="all">Tất cả shop</option></select>
         <select id="dcs-prog" class="vcs-select" onchange="dcsSetFilter('prog',this.value)"><option value="all">Tất cả chương trình</option></select>
         <select id="dcs-st" class="vcs-select" onchange="dcsSetFilter('st',this.value)">
@@ -29343,6 +29344,18 @@ async function dcsPool(items, n, fn) {
   return done;
 }
 
+// Bộ nhớ mã SKU Shopee trong trình duyệt (localStorage), hết hạn sau 12 giờ.
+const DCS_SKU_CACHE_KEY = 'h2_dcs_sku_cache', DCS_SKU_TTL = 12 * 3600 * 1000;
+function dcsSkuCacheGet() {
+  try {
+    const o = JSON.parse(localStorage.getItem(DCS_SKU_CACHE_KEY) || 'null');
+    if (o && o.t && Date.now() - o.t < DCS_SKU_TTL && o.d) return o.d;
+  } catch (e) { }
+  return {};
+}
+function dcsSkuCachePut(d) { try { localStorage.setItem(DCS_SKU_CACHE_KEY, JSON.stringify({ t: Date.now(), d: d })); } catch (e) { } }
+function dcsRefreshSkus() { try { localStorage.removeItem(DCS_SKU_CACHE_KEY); } catch (e) { } dcsLoad(); }
+
 async function dcsLoad() {
   if (DCS.busy) return;
   dcsBusy(true);
@@ -29366,7 +29379,7 @@ async function dcsLoad() {
     dcsLog('Có ' + DCS.progs.length + ' chương trình đang chạy hoặc sắp diễn ra ở ' + DCS.shops.length + ' shop.', 'ok');
 
     const progData = {};
-    await dcsPool(DCS.progs, 3, async (pg, i) => {
+    await dcsPool(DCS.progs, 6, async (pg, i) => {
       dcsStatus('⏳ Đọc sản phẩm chương trình ' + (i + 1) + '/' + DCS.progs.length + '...');
       try { progData[pg.shopId + '|' + pg.id] = (await dcsApi('dc_items', { shopId: pg.shopId, discountId: pg.id })).items; }
       catch (e) { progData[pg.shopId + '|' + pg.id] = []; dcsLog('❌ ' + pg.shopName + ' — "' + pg.name + '": ' + e.message, 'err'); }
@@ -29375,14 +29388,36 @@ async function dcsLoad() {
     // SKU Shopee của từng sản phẩm (gộp các chương trình cùng shop).
     const need = {};
     DCS.progs.forEach(pg => (progData[pg.shopId + '|' + pg.id] || []).forEach(it => { (need[pg.shopId] = need[pg.shopId] || new Set()).add(it.itemId); }));
-    const chunks = [];
-    Object.keys(need).forEach(sid => { const ids = Array.from(need[sid]); for (let i = 0; i < ids.length; i += 40) chunks.push({ shopId: sid, ids: ids.slice(i, i + 40) }); });
+    // Mã SKU ít khi đổi → nhớ trong trình duyệt 12 giờ để lần tải sau gần như tức thì; chỉ hỏi Shopee những sản phẩm chưa có.
+    const skuCache = dcsSkuCacheGet();
     const skus = {};
-    await dcsPool(chunks, 3, async (c, i) => {
-      dcsStatus('⏳ Đọc mã SKU Shopee ' + (i + 1) + '/' + chunks.length + '...');
-      try { const r = await dcsApi('dc_skus', { shopId: c.shopId, itemIds: c.ids }); Object.keys(r.skus).forEach(k => { skus[c.shopId + '|' + k] = r.skus[k]; }); }
-      catch (e) { dcsLog('❌ Không đọc được SKU (' + c.ids.length + ' sản phẩm): ' + e.message, 'err'); }
+    const chunks = [];
+    let cached = 0, total = 0;
+    Object.keys(need).forEach(sid => {
+      const todo = [];
+      Array.from(need[sid]).forEach(id => {
+        total++;
+        const hit = skuCache[sid + '|' + id];
+        if (hit) { skus[sid + '|' + id] = hit; cached++; } else todo.push(id);
+      });
+      for (let i = 0; i < todo.length; i += 20) chunks.push({ shopId: sid, ids: todo.slice(i, i + 20) });
     });
+    if (cached) dcsLog('Dùng lại mã SKU đã nhớ của ' + cached + '/' + total + ' sản phẩm; chỉ đọc mới ' + (total - cached) + ' sản phẩm.', 'ok');
+    let skuDone = 0;
+    await dcsPool(chunks, 8, async (c) => {
+      let lastErr = null;
+      for (let t = 0; t < 2; t++) {
+        try {
+          const r = await dcsApi('dc_skus', { shopId: c.shopId, itemIds: c.ids });
+          Object.keys(r.skus).forEach(k => { skus[c.shopId + '|' + k] = r.skus[k]; skuCache[c.shopId + '|' + k] = r.skus[k]; });
+          lastErr = null; break;
+        } catch (e) { lastErr = e; await new Promise(res => setTimeout(res, 1500)); }
+      }
+      skuDone++;
+      dcsStatus('⏳ Đọc mã SKU Shopee ' + skuDone + '/' + chunks.length + '...');
+      if (lastErr) dcsLog('❌ Không đọc được SKU (' + c.ids.length + ' sản phẩm): ' + lastErr.message, 'err');
+    });
+    if (chunks.length) dcsSkuCachePut(skuCache);
 
     DCS.rows = [];
     DCS.progs.forEach(pg => (progData[pg.shopId + '|' + pg.id] || []).forEach(it => {
