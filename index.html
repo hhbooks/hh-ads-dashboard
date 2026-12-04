@@ -12986,7 +12986,41 @@ function acRenderProductTable(list, label) {
   }
 
   if (!sorted.length) { tbody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:26px;color:#999">Không có sản phẩm nào khớp “${acrEsc(_acProdQ.trim())}”.</td></tr>`; return; }
-  tbody.innerHTML = sorted.map((p, i) => {
+
+  // ★ % so kỳ trước theo từng sản phẩm + dòng tổng đầu bảng, kiểu Shopee "Dịch Vụ Hiển Thị"
+  // (xác nhận Tân 2026-12-04). dl() in ra dòng nhỏ dưới số chính, dùng lại acrDelta()/class
+  // acr-d-up/down đã có sẵn cho KPI đầu trang — KHÔNG tô theo nghĩa tốt/xấu, chỉ theo chiều
+  // tăng/giảm (giống đúng cách Shopee tô, kể cả Chi Phí tăng vẫn xanh).
+  const dl = h => h ? `<div class="acr-dl" style="font-size:10.5px;font-weight:600" title="So với kỳ trước">${h}</div>` : '';
+
+  const tot = { expense: 0, broad_gmv: 0, impression: 0, clicks: 0, broad_order: 0 };
+  const totPv = { expense: 0, broad_gmv: 0, impression: 0, clicks: 0, broad_order: 0 };
+  let anyPv = false;
+  sorted.forEach(p => {
+    tot.expense += p.expense || 0; tot.broad_gmv += p.broad_gmv || 0;
+    tot.impression += p.impression || 0; tot.clicks += p.clicks || 0; tot.broad_order += p.broad_order || 0;
+    if (p.prev) { anyPv = true; totPv.expense += p.prev.expense || 0; totPv.broad_gmv += p.prev.broad_gmv || 0; totPv.impression += p.prev.impression || 0; totPv.clicks += p.prev.clicks || 0; totPv.broad_order += p.prev.broad_order || 0; }
+  });
+  const totRoasNum = tot.expense > 0 ? tot.broad_gmv / tot.expense : 0;
+  const totAcosNum = tot.broad_gmv > 0 ? tot.expense / tot.broad_gmv * 100 : 0;
+  const totCtrNum  = tot.impression > 0 ? tot.clicks / tot.impression * 100 : 0;
+  const totPvRoas  = anyPv && totPv.expense > 0 ? totPv.broad_gmv / totPv.expense : null;
+  const totPvAcos  = anyPv && totPv.broad_gmv > 0 ? totPv.expense / totPv.broad_gmv * 100 : null;
+  const totPvCtr   = anyPv && totPv.impression > 0 ? totPv.clicks / totPv.impression * 100 : null;
+  const totalRowHtml = `<tr style="background:#edf2f8;font-weight:700">
+    <td></td>
+    <td style="font-size:12.5px">⚡ Toàn Bộ Chiến Dịch <span style="font-weight:400;color:var(--text2);font-size:11px">(${sorted.length}${qToks.length ? '/' + list.length : ''} sản phẩm)</span></td>
+    <td class="num" style="font-size:13px;border-left:2px solid var(--gray3);background:#e4ebf5">${fmtMoney(tot.expense)}${dl(anyPv ? acrDelta(tot.expense, totPv.expense) : '')}</td>
+    <td class="num" style="font-size:13px;background:#e4ebf5">${fmtMoney(tot.broad_gmv)}${dl(anyPv ? acrDelta(tot.broad_gmv, totPv.broad_gmv) : '')}</td>
+    <td class="num" style="font-size:13px;background:#e4ebf5">${tot.expense > 0 ? totRoasNum.toFixed(2) : '—'}${dl(totPvRoas != null ? acrDelta(totRoasNum, totPvRoas) : '')}</td>
+    <td class="num" style="font-size:13px;border-right:2px solid var(--gray3);background:#e4ebf5">${totAcosNum > 0 ? totAcosNum.toFixed(2) + '%' : '—'}${dl(totPvAcos != null ? acrDelta(totAcosNum, totPvAcos) : '')}</td>
+    <td class="num" style="font-size:12px">${tot.impression.toLocaleString('vi-VN')}${dl(anyPv ? acrDelta(tot.impression, totPv.impression) : '')}</td>
+    <td class="num" style="font-size:12px">${tot.clicks.toLocaleString('vi-VN')}${dl(anyPv ? acrDelta(tot.clicks, totPv.clicks) : '')}</td>
+    <td class="num" style="font-size:12px">${totCtrNum > 0 ? totCtrNum.toFixed(2) + '%' : '—'}${dl(totPvCtr != null ? acrDelta(totCtrNum, totPvCtr) : '')}</td>
+    <td class="num" style="font-size:12px">${tot.broad_order.toLocaleString('vi-VN')}${dl(anyPv ? acrDelta(tot.broad_order, totPv.broad_order) : '')}</td>
+  </tr>`;
+
+  tbody.innerHTML = totalRowHtml + sorted.map((p, i) => {
     const ctr     = p.ctr_str || (p.impression>0 ? (p.clicks/p.impression*100).toFixed(2)+'%' : '—');
     const roasNum = p.roas || (p.expense>0 ? p.broad_gmv/p.expense : 0);
     const roas    = p.roas_str || (p.expense>0 ? roasNum.toFixed(2) : '—');
@@ -12995,19 +13029,31 @@ function acRenderProductTable(list, label) {
     const kind    = roasKindItem(p.item_id, p.item_name);
     // Ngưỡng màu ROAS/ACOS dùng CHUNG với bảng "Tất Cả Sản Phẩm ADS" (roasClass/acosClass) —
     // đồng bộ 1 chuẩn duy nhất cho toàn dashboard (xác nhận Tân 2026-08-07).
+    const pv = p.prev;
+    const dCost = pv ? acrDelta(p.expense||0, pv.expense) : '';
+    const dRev  = pv ? acrDelta(p.broad_gmv||0, pv.broad_gmv) : '';
+    const dImp  = pv ? acrDelta(p.impression||0, pv.impression) : '';
+    const dClk  = pv ? acrDelta(p.clicks||0, pv.clicks) : '';
+    const dOrd  = pv ? acrDelta(p.broad_order||0, pv.broad_order) : '';
+    const pvCtr  = pv && pv.impression>0 ? pv.clicks/pv.impression*100 : null;
+    const dCtr  = pvCtr != null ? acrDelta((p.impression>0?p.clicks/p.impression*100:0), pvCtr) : '';
+    const pvRoas = pv && pv.expense>0 ? pv.broad_gmv/pv.expense : null;
+    const dRoas = pvRoas != null ? acrDelta(roasNum, pvRoas) : '';
+    const pvAcos = pv && pv.broad_gmv>0 ? pv.expense/pv.broad_gmv*100 : null;
+    const dAcos = pvAcos != null ? acrDelta(acosNum, pvAcos) : '';
     return `<tr>
       <td style="text-align:center;color:var(--text2);font-size:11px">${i+1}</td>
       <td>
         ${GCPhotos.cell(p, `<div style="font-size:12px;font-weight:600" title="${acrEsc(p.item_name||p.ad_name||'')}">${acrEsc(p.item_name||p.ad_name||'(không tên)')}</div><div style="font-size:10px;color:var(--text2)">ID: ${acrEsc(p.item_id||p.campaign_id||'—')} ${roasKindTag(kind)}</div>`)}
       </td>
-      <td class="num" style="font-size:13px;font-weight:700;border-left:2px solid var(--gray3);background:#fffaf5">${fmtMoney(p.expense||0)}</td>
-      <td class="num" style="font-size:13px;font-weight:700;background:#fffaf5">${fmtMoney(p.broad_gmv||0)}</td>
-      <td class="num" style="font-size:13px;background:#fffaf5"><span class="roas-badge ${roasBadge(roasNum, kind)}">${roas}</span></td>
-      <td class="num" style="font-size:13px;border-right:2px solid var(--gray3);background:#fffaf5"><span class="acos-badge ${acosClass(acosNum)}">${acos}</span></td>
-      <td class="num" style="font-size:12px">${(p.impression||0).toLocaleString('vi-VN')}</td>
-      <td class="num" style="font-size:12px">${(p.clicks||0).toLocaleString('vi-VN')}</td>
-      <td class="num" style="font-size:12px">${ctr}</td>
-      <td class="num" style="font-size:12px">${p.broad_order||0}</td>
+      <td class="num" style="font-size:13px;font-weight:700;border-left:2px solid var(--gray3);background:#fffaf5">${fmtMoney(p.expense||0)}${dl(dCost)}</td>
+      <td class="num" style="font-size:13px;font-weight:700;background:#fffaf5">${fmtMoney(p.broad_gmv||0)}${dl(dRev)}</td>
+      <td class="num" style="font-size:13px;background:#fffaf5"><span class="roas-badge ${roasBadge(roasNum, kind)}">${roas}</span>${dl(dRoas)}</td>
+      <td class="num" style="font-size:13px;border-right:2px solid var(--gray3);background:#fffaf5"><span class="acos-badge ${acosClass(acosNum)}">${acos}</span>${dl(dAcos)}</td>
+      <td class="num" style="font-size:12px">${(p.impression||0).toLocaleString('vi-VN')}${dl(dImp)}</td>
+      <td class="num" style="font-size:12px">${(p.clicks||0).toLocaleString('vi-VN')}${dl(dClk)}</td>
+      <td class="num" style="font-size:12px">${ctr}${dl(dCtr)}</td>
+      <td class="num" style="font-size:12px">${p.broad_order||0}${dl(dOrd)}</td>
     </tr>`;
   }).join('');
 }
@@ -13421,6 +13467,31 @@ async function acrLoad() {
     _acR.mom = _acR.hasDaily ? mom : null;
     if (!_acR.hasDaily) acrLog('⚠ Apps Script đang là bản cũ (chưa có số theo ngày) — biểu đồ & so kỳ trước sẽ hiện sau khi Deploy bản mới.', 'warn');
     acrLog(recs.length ? `✅ Xong: ${recs.length} shop có dữ liệu GMS trong khoảng này.` : '⚠ Không có dữ liệu GMS nào trong khoảng ngày này.', recs.length ? 'ok' : 'warn');
+
+    // ★ So kỳ trước theo TỪNG sản phẩm (xác nhận Tân 2026-12-04): gọi riêng 1 lần nữa lấy items
+    // của đúng khoảng "kỳ trước" rồi khớp theo shopApiId+item_id — KHÔNG đụng _acR.daily (đã
+    // dùng cho so kỳ trước theo shop/KPI tổng). Lỗi ở bước này không chặn xem dữ liệu kỳ chính.
+    _acR.prevItems = {};
+    if (_acR.prev) {
+      try {
+        acrLog(`📊 Đọc thêm kỳ trước (${_acR.prev.from}–${_acR.prev.to}) để so từng sản phẩm...`);
+        const respPv = await adsSheetCall({ action: 'get_ads_rows', reportType: 'GMS', from: _acR.prev.from, to: _acR.prev.to });
+        if (my !== _acR.seq) return;
+        (respPv.shops || []).forEach(sh => {
+          const si2 = adsShResolveShop(sh.username, sh.shopName);
+          if (!si2 || !sh.items) return;
+          sh.items.forEach(p => {
+            _acR.prevItems[si2.shopApiId + '|' + p.item_id] = {
+              expense: p.expense || 0, broad_gmv: p.broad_gmv || 0,
+              impression: p.impression || 0, clicks: p.clicks || 0, broad_order: p.broad_order || 0
+            };
+          });
+        });
+        acrLog(`  → Có dữ liệu kỳ trước của ${Object.keys(_acR.prevItems).length} sản phẩm.`, 'ok');
+      } catch (e) {
+        acrLog('⚠ Không đọc được kỳ trước theo từng sản phẩm (vẫn xem được số liệu kỳ này bình thường): ' + e.message, 'warn');
+      }
+    }
     const ll = document.getElementById('ac-last-load');
     if (ll) ll.textContent = 'Đọc Sheet lúc ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
   } catch (e) {
@@ -13708,7 +13779,11 @@ function acrRender() {
     h += [..._acR.recs].sort((a, b) => b.cost - a.cost).map(x => row(((SHOPS[x.shopKey] && SHOPS[x.shopKey].icon) || '🏪') + ' ' + x.shopName, x, x.shopKey, _acR.shop === x.shopKey, false)).join('');
     tbody.innerHTML = h;
   }
-  const items = [].concat(...recs.map(x => x.items.map(p => ({ ...p, shopId:p.shopId || x.shopApiId || SAPI_SHOP_MAP_INV[x.shopKey], item_name:(_acR.shop === 'all' ? adrShortName(x) + ' · ' : '') + p.item_name }))));
+  const items = [].concat(...recs.map(x => x.items.map(p => {
+    const shopId = p.shopId || x.shopApiId || SAPI_SHOP_MAP_INV[x.shopKey];
+    return { ...p, shopId, item_name: (_acR.shop === 'all' ? adrShortName(x) + ' · ' : '') + p.item_name,
+      prev: (_acR.prevItems && _acR.prevItems[shopId + '|' + p.item_id]) || null };
+  })));
   acRenderProductTable(items, adrRangeLabel(_acR.range));
   acrRenderTop5(items);
   acrRenderChart(dkeys);
