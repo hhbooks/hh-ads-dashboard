@@ -20891,21 +20891,42 @@ function _thLabelToDateStr(label) {
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
 
-// Lấy labels của 1 shop sau khi áp filter khoảng ngày
+// (2026-12-22) Nhãn kỳ → { from, to }. Ngoài nhãn 1 ngày "dd/MM/yyyy", dữ liệu T1–T5/2026 còn có
+// kỳ gộp tháng "dd-dd/MM/yyyy" (vd "01-28/02/2026") — trước đây bị bỏ qua khi lọc ngày.
+function _thLabelRange(label) {
+  const day = _thLabelToDateStr(label);
+  if (day) return { from: day, to: day };
+  const m = String(label || '').match(/^(\d{2})-(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? { from: `${m[4]}-${m[3]}-${m[1]}`, to: `${m[4]}-${m[3]}-${m[2]}` } : null;
+}
+
+// Bỏ nhãn 1 ngày đã nằm trong 1 kỳ gộp cùng danh sách, tránh cộng 2 lần (vd 2H Books có cả
+// "01-31/01/2026" lẫn "02/01/2026").
+function _thDropCoveredDays(labels) {
+  const groups = labels.map(_thLabelRange).filter(r => r && r.from !== r.to);
+  if (!groups.length) return labels;
+  return labels.filter(lbl => {
+    const day = _thLabelToDateStr(lbl);
+    return !day || !groups.some(g => day >= g.from && day <= g.to);
+  });
+}
+
+// Lấy labels của 1 shop sau khi áp filter khoảng ngày. Kỳ gộp chỉ tính khi nằm TRỌN trong khoảng lọc
+// (không chia nhỏ được theo ngày).
 function _thShopLabels(shopId) {
   const shop = G.shops[shopId];
   if (!shop || !shop.loaded) return [];
   let labels = (shop.dateBlocks || []).map(b => b.label);
   if (_thFilterFrom || _thFilterTo) {
     labels = labels.filter(lbl => {
-      const ds = _thLabelToDateStr(lbl);
-      if (!ds) return false;
-      if (_thFilterFrom && ds < _thFilterFrom) return false;
-      if (_thFilterTo && ds > _thFilterTo) return false;
+      const rg = _thLabelRange(lbl);
+      if (!rg) return false;
+      if (_thFilterFrom && rg.from < _thFilterFrom) return false;
+      if (_thFilterTo && rg.to > _thFilterTo) return false;
       return true;
     });
   }
-  return labels;
+  return _thDropCoveredDays(labels);
 }
 
 function _thGetShopTotals(shopId) {
@@ -20941,7 +20962,8 @@ function _thGetShopTotals(shopId) {
     // Không filter → ưu tiên dailyTotals (giống renderKPIs) để bao gồm nhóm DVHT
     let hasAgg = false;
     if (shop.dailyTotals) {
-      Object.values(shop.dailyTotals).forEach(t => {
+      _thDropCoveredDays(Object.keys(shop.dailyTotals)).forEach(lbl => {
+        const t = shop.dailyTotals[lbl];
         if (t) { chi_phi += (t.chi_phi || 0); doanh_so += (t.doanh_so || 0); hasAgg = true; }
       });
     }
@@ -27649,6 +27671,8 @@ const AdsGrowth=(()=>{
  const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
  const iso=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s))?String(s):null;
  const labelDate=s=>{const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s||'');return m?m[3]+'-'+m[2]+'-'+m[1]:null;};
+ // Kỳ gộp tháng "01-28/02/2026" → {from,to}; nhãn 1 ngày → null.
+ const labelGroup=s=>{const m=/^(\d{2})-(\d{2})\/(\d{2})\/(\d{4})$/.exec(s||'');return m?{from:m[4]+'-'+m[3]+'-'+m[1],to:m[4]+'-'+m[3]+'-'+m[2]}:null;};
  const addDays=(s,n)=>{const [y,m,d]=s.split('-').map(Number);return ymd(new Date(y,m-1,d+n));};
  const monthBefore=m=>{const [y,n]=m.split('-').map(Number);return (n===1?y-1:y)+'-'+String(n===1?12:n-1).padStart(2,'0');};
  function previousRange(r){
@@ -27670,7 +27694,7 @@ const AdsGrowth=(()=>{
   const rows=[];for(const [shop,s]of Object.entries(shops||{})){
    if(!s?.loaded)continue;const shopName=typeof SHOPS!=='undefined'?(SHOPS[shop]?.name||shop):shop;
    const totals=s.dailyTotals||{},hasTotals=Object.keys(totals).length>0;
-   for(const [label,t]of Object.entries(totals)){const date=labelDate(label);if(date&&t)rows.push(point(date,shop,shopName,'shop',shop,shopName,t.doanh_so,t.chi_phi));}
+   for(const [label,t]of Object.entries(totals)){if(!t)continue;const g=labelGroup(label),date=g?g.from:labelDate(label);if(!date)continue;const r=point(date,shop,shopName,'shop',shop,shopName,t.doanh_so,t.chi_phi);if(g)r.to=g.to;rows.push(r);}
    for(const p of s.products||[])for(const [label,t]of Object.entries(p.dailyData||{})){
     const date=labelDate(label);if(!date||!t)continue;
     rows.push(point(date,shop,shopName,'campaign',p.ma_sp||p.ten,p.ten||p.ma_sp,t['Doanh thu'],t['Chi phí(đ)']));
@@ -27697,7 +27721,9 @@ const AdsGrowth=(()=>{
   }return rows;
  }
  function hourlyRecords(docs,shop,shopName){const out=[];for(const d of docs){if(!iso(d.date))continue;for(const r of d.rows||[]){out.push(point(d.date,shop,shopName,'shop',shop,shopName,r.gmv,r.expense));out.push(point(d.date,shop,shopName,'hour',String(r.hour),'Khung giờ '+String(r.hour),r.gmv,r.expense));}}return out;}
- const filter=(rows,shop,r)=>rows.filter(x=>(shop==='all'||x.shop===String(shop))&&(!r||x.date>=r.from&&x.date<=r.to));
+ // r.to chỉ có ở kỳ gộp: tính khi nằm trọn trong khoảng xem, và thay cho các ngày lẻ nó đã bao trùm.
+ const dropCovered=rows=>{const groups=rows.filter(x=>x.to);return groups.length?rows.filter(x=>x.to||x.level!=='shop'||!groups.some(g=>g.shop===x.shop&&x.date>=g.date&&x.date<=g.to)):rows;};
+ const filter=(rows,shop,r)=>dropCovered(rows.filter(x=>(shop==='all'||x.shop===String(shop))&&(!r||x.date>=r.from&&(x.to||x.date)<=r.to)));
  function history(rows,shop){const out={};for(const r of filter(rows,shop,null).filter(r=>r.level==='shop')){const m=r.date.slice(0,7),a=out[m]||(out[m]={rev:0,cost:0,days:new Set()});a.rev+=r.rev;a.cost+=r.cost;a.days.add(key(r.shop,r.date));}return out;}
  const total=rows=>rows.filter(r=>r.level==='shop').reduce((a,r)=>({rev:a.rev+r.rev,cost:a.cost+r.cost}),{rev:0,cost:0});
  function cached(k,run){const old=cache.get(k);if(old&&Date.now()-old.at<600000)return old.promise;let timer;const promise=Promise.race([run(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Nguồn quảng cáo chưa phản hồi. Bấm Làm mới lịch sử để thử lại.')),120000);})]).catch(e=>{cache.delete(k);throw e;}).finally(()=>clearTimeout(timer));cache.set(k,{promise,at:Date.now()});return promise;}
@@ -27708,7 +27734,7 @@ const AdsGrowth=(()=>{
   if(page==='group-camp'||page==='auto-camp'){const s=page==='group-camp'?_gcR:_acR;return{kind:'sheet',type:page==='group-camp'?'Nhóm':'GMS',shop:s.shop,range:s.range?.key==='all'?null:s.range,source:'Sheet Theo Dõi ADS 2H · '+(page==='group-camp'?'Nhóm sản phẩm':'GMS')};}
   if(page==='ads-hourly')return{kind:'hour',shop:String(ADSH.shopId||''),range:ADSH.rangeStart&&ADSH.rangeEnd?{from:ADSH.rangeStart,to:ADSH.rangeEnd}:null,source:'Dữ liệu theo giờ đã lưu · cộng số thực tế từng ngày'};
   if(page==='overview'){if(typeof ovShopSelected!=='undefined'&&(!ovShopSelected||!ovDateSelected))return null;const dates=typeof getOvLabels==='function'?getOvLabels().map(labelDate).filter(Boolean).sort():[],picker=typeof OVPICKER!=='undefined'&&OVPICKER.startDate&&OVPICKER.endDate?{from:OVPICKER.startDate,to:OVPICKER.endDate}:null;return{kind:'csv',shop:G.current,range:picker||(dates.length?{from:dates[0],to:dates.at(-1)}:null),dates:!picker&&typeof ovFilterDaysApplied!=='undefined'&&ovFilterDaysApplied?dates:null,source:'Tổng theo ngày của shop · dữ liệu đã lưu cho Tổng quan'};}
-  return{kind:'csv',shop:'all',range:_thFilterFrom&&_thFilterTo?{from:_thFilterFrom,to:_thFilterTo}:null,source:'Tổng theo ngày từng shop · không cộng chồng báo cáo Nhóm và GMS'};
+  return{kind:'csv',groups:true,shop:'all',range:_thFilterFrom&&_thFilterTo?{from:_thFilterFrom,to:_thFilterTo}:null,source:'Tổng theo ngày từng shop · không cộng chồng báo cáo Nhóm và GMS'};
  }
  async function model(c){
   const beforeRange=previousRange(c.range);let all,now,before,notes=[];
@@ -27727,7 +27753,11 @@ const AdsGrowth=(()=>{
   }else{
    if(c.kind==='hour'){if(!c.shop)throw Error('Chọn shop để xem lịch sử theo giờ.');const shopName=typeof SAPI_SHOPS!=='undefined'?(SAPI_SHOPS.find(s=>String(s.id)===c.shop)?.name||c.shop):c.shop;const docs=await cached(key('hour',c.shop),async()=>{const snap=await db.collection('shopee_ads_hourly').doc(c.shop).collection('days').get(),ds=[];snap.forEach(d=>ds.push(d.data()));return ds;});all=hourlyRecords(docs,c.shop,shopName);notes.push('Nguồn theo giờ không có ID chiến dịch/sản phẩm: phân tích đến khung giờ, không gán doanh thu sang chiến dịch khác.');}
    else{all=csvRecords(G.shops);notes.push('Chi tiết quảng cáo/chiến dịch lấy từ các dòng đã lưu; có thể chưa phân bổ hết tổng doanh thu của shop.');}
-   now=filter(all,c.shop,c.range);if(c.dates)now=now.filter(r=>c.dates.includes(r.date));before=beforeRange?filter(all,c.shop,beforeRange):null;
+   // Bộ lọc của trang Tổng Quan chưa tính kỳ gộp → phần tăng/giảm ở đó giữ nguyên theo ngày để khớp KPI.
+   const scoped=c.groups?all:all.filter(r=>!r.to);
+   now=filter(scoped,c.shop,c.range);if(c.dates)now=now.filter(r=>c.dates.includes(r.date));before=beforeRange?filter(scoped,c.shop,beforeRange):null;
+   const cut=c.groups&&c.range?all.filter(r=>r.to&&(c.shop==='all'||r.shop===String(c.shop))&&r.date<=c.range.to&&r.to>=c.range.from&&!(r.date>=c.range.from&&r.to<=c.range.to)):[];
+   if(cut.length)notes.push('⚠ '+[...new Set(cut.map(r=>r.shopName))].join(', ')+' chỉ có số gộp cả tháng trong khoảng này: chọn trọn tháng để được tính.');
    if(c.dates&&c.range&&c.dates.length!==Math.round((new Date(c.range.to+'T00:00:00')-new Date(c.range.from+'T00:00:00'))/86400000)+1){before=null;notes.push('Các ngày chọn không liên tục: không tự ghép một kỳ trước không tương ứng.');}
   }
   const currentShops=new Set(now.filter(r=>r.level==='shop').map(r=>r.shop)),priorShops=new Set((before||[]).filter(r=>r.level==='shop').map(r=>r.shop));
