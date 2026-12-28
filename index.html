@@ -9073,6 +9073,56 @@ async function tfmLoadMassFromDrive() {
   }
 }
 
+// ★ 2026-12-28 (Tân duyệt): mã Deli có dấu ngoặc. Misa ghi "ET850(01)-TR-01" nhưng SW/Shopee không nhận ngoặc
+// nên trên SW là "ET850-01-TR-01" → so nguyên chuỗi sẽ sót. Cùng quy tắc với bot SetTon (MaThayThe.gs):
+//   1) Mã gốc có sẵn trong Map Salework → giữ nguyên.  2) Cột "Mã Thay Thế" (SKU Tổng, tab Triển Khai Deli).
+//   3) "(" → "-", bỏ ")".  Bước 2, 3 CHỈ nhận khi mã mới có thật trong Map Salework; không thì giữ mã gốc và báo.
+// deliSwList chỉ trả các mã CHƯA tick "Đẩy Lên SW"; mã đã tick thì dựa vào bước 3.
+let TFM_MTT = null; // Map(mã gốc chữ thường → Mã Thay Thế), nhớ sau lần đọc thành công đầu tiên
+const tfmCoNgoac = s => /[()（）]/.test(String(s));
+const tfmMaKey = s => String(s).normalize('NFC').replace(/（/g, '(').replace(/）/g, ')').trim().toLowerCase();
+const tfmBoNgoac = s => String(s).trim().replace(/[(（]/g, '-').replace(/[)）]/g, '').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+
+// maps: các Map sku→qty của 1 file tồn (sửa trực tiếp). File không có mã ngoặc → thoát ngay, chạy y như cũ.
+async function tfmDoiMaNgoac(maps) {
+  const list = maps.filter(Boolean);
+  const codes = [...new Set(list.flatMap(m => [...m.keys()].filter(tfmCoNgoac)))];
+  if (!codes.length) return;
+  let swMap = null;
+  try { swMap = await sharedLoadSaleworkMap(false); } catch (e) { swMap = null; }
+  if (!swMap) {
+    tfmLog(`⚠ Chưa đọc được Map Salework nên chưa đổi được ${codes.length} mã có ngoặc: ${escHtmlTfm(codes.join(', '))}. Hãy bấm làm lại và tải lại file tồn.`, 'warn');
+    return;
+  }
+  const sw = new Map(); // mã SW chữ thường → mã SW đúng như trên Map
+  swMap.forEach(comps => comps.forEach(c => { const k = hhFormatSku(c.maSalework); if (k) sw.set(tfmMaKey(k), k); }));
+  const canDoi = codes.filter(c => !sw.has(tfmMaKey(c)));
+  if (canDoi.length && !TFM_MTT) {
+    try {
+      const d = await spmJsonpCall_(SKU_SHEET_APPS_SCRIPT_URL, { action: 'deliSwList' }, 30000);
+      if (!d || d.ok === false || !Array.isArray(d.rows)) throw new Error((d && d.error) || 'không rõ lỗi');
+      TFM_MTT = new Map(d.rows.filter(r => r.ma && r.maThayThe).map(r => [tfmMaKey(r.ma), String(r.maThayThe).trim()]));
+    } catch (e) {
+      tfmLog(`⚠ Không đọc được cột "Mã Thay Thế" (${escHtmlTfm(e.message)}), chỉ đổi theo cách bỏ ngoặc.`, 'warn');
+    }
+  }
+  const doi = new Map(), thieu = [], gop = new Set();
+  codes.forEach(c => {
+    const k = tfmMaKey(c);
+    const moi = sw.get(k) || sw.get(tfmMaKey((TFM_MTT && TFM_MTT.get(k)) || tfmBoNgoac(c)));
+    if (!moi) thieu.push(c); else if (moi !== c) doi.set(c, moi);
+  });
+  list.forEach(m => doi.forEach((moi, c) => {
+    if (!m.has(c)) return;
+    if (m.has(moi)) gop.add(moi); // file có cả 2 cách ghi → cộng lại
+    m.set(moi, (m.get(moi) || 0) + m.get(c));
+    m.delete(c);
+  }));
+  if (doi.size) tfmLog(`🔁 Đổi ${doi.size} mã có ngoặc sang mã SW: ${escHtmlTfm([...doi].map(x => x.join(' → ')).join(', '))}`, 'info');
+  if (gop.size) tfmLog(`🔁 Mã ghi 2 cách trong cùng file, đã cộng tồn: ${escHtmlTfm([...gop].join(', '))}`, 'warn');
+  if (thieu.length) tfmLog(`⚠ ${thieu.length} mã có ngoặc không thấy mã tương ứng trên SW (điền cột "Mã Thay Thế" ở tab Triển Khai Deli hoặc mã chưa bán): ${escHtmlTfm(thieu.join(', '))}`, 'warn');
+}
+
 function tfmHandleTonFile(input) {
   const files = [...input.files];
   if (!files.length) return;
@@ -9080,13 +9130,15 @@ function tfmHandleTonFile(input) {
 
   files.forEach(file => {
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onload = async (e) => {
       try {
         const wb = XLSX.read(e.target.result, { type: 'array' });
         const ws = wb.Sheets[wb.SheetNames[0]];
         const { kho, products, productsHn, productsHcm } = tkxParseTonkhoThatSheet(ws);
         if (!kho) throw new Error('Không nhận diện được kho (HN/HCM) — kiểm tra tên kho ở đầu phiếu');
         if (kho === 'hangar') throw new Error('File tồn Hangar không hỗ trợ ở tính năng này');
+
+        await tfmDoiMaNgoac([products, productsHn, productsHcm]);
 
         // Merge vào TFM maps (cộng dồn, không ghi đè)
         if (kho === 'hn' || kho === 'dual') {
