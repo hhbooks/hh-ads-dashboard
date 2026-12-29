@@ -25628,8 +25628,11 @@ function ccExportExcel() {
 //  Nguồn: Google Sheet "Đơn Kho Vận SW YYYY-MM" (do tiện ích tải về, mỗi tháng 1 file,
 //  mỗi kênh×kho 1 tab: "Shopee - SÀI GÒN", "TikTok - Kho Mặc Định"...). Id file lấy qua Apps Script
 //  action sw_kv_list; đọc Sheet bằng OAuth spreadsheets.readonly (token RIÊNG: KVR.token).
-//  Cột dùng: A=Mã đơn, B=Trạng thái, C=Ngày tạo đơn, L=Doanh thu thực (Shopee)/ước tính (TikTok), Z=Tổng giá trị,
+//  Cột dùng: A=Mã đơn, B=Trạng thái, C=Ngày tạo đơn, L=Doanh thu thực (Shopee)/ước tính (TikTok),
 //  + cột "Shop" (tìm theo tên tiêu đề dòng 1) — thêm 2026-10-16 cho Pha 1 (KPI hàng 2 + bảng Shop × Kênh).
+//  GIÁ TRỊ ĐƠN (Tân chốt 2026-12-29): tiền hàng trừ khuyến mãi SHOP chịu, KHÔNG trừ voucher của sàn. Tìm cột theo tên tiêu đề:
+//   Shopee = "Tổng tiền sản phẩm" − "Voucher người bán"; TikTok = "Tổng tiền hàng sau chiết khấu".
+//   Trước đó dùng cột Z "Tổng giá trị" = số khách trả, đã trừ cả voucher sàn nên thấp hơn thực tế.
 //  LƯU Ý: TikTok ghi "Doanh thu ước tính" cả cho đơn HỦY/THẤT THU (Shopee ghi 0) → các chỉ số MỚI chỉ tính doanh thu đơn THÀNH CÔNG;
 //  4 ô KPI cũ + bảng trạng thái giữ nguyên cách tính theo yêu cầu của Tân (2026-10-16).
 // ══════════════════════════════════════════════════════════════
@@ -25643,6 +25646,8 @@ const KVR_COL = { 'THÀNH CÔNG': '#2f6fd6', 'ĐANG GIAO': '#8fbaf3', 'HỦY': '
 const KVR_EXTRA = ['#6b7280', '#8e44ad', '#0ea5e9', '#a16207', '#be185d', '#0d9488'];
 const KVR = { token: null, tokenExp: 0, months: null, monthsAt: 0, files: {}, tabs: {}, data: {}, st: { SG: null, HN: null } };
 
+// Kênh thật sự không có đơn trong tháng nên Sheet không có tab (đối chiếu Salework 25/12/2026) → tính là 0, không báo thiếu
+const KVR_NO_ORDER = new Set(['2025-05|SG|T', '2025-06|SG|T']);
 function kvrEsc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function kvrNowVN() { const d = new Date(Date.now() + 7 * 3600 * 1000); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() }; }
 function kvrPrevMonth(k) { const [y, m] = k.split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); }
@@ -25712,21 +25717,24 @@ async function kvrTabNames(id) {
 // Số thứ tự cột (0-based) → chữ cột Sheet (0 → A, 21 → V, 26 → AA)
 function kvrColLetter(i) { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
 // Tìm cột theo TÊN tiêu đề ở dòng 1 (tab Shopee và TikTok lệch cột từ cột thứ 35 trở đi → không dùng chữ cột cố định cho cột mới)
-async function kvrHeaderCol(id, title, name, q) {
+async function kvrHeaderCols(id, q) {
   const j = await kvrSheets(id + '/values/' + q('1:1') + '?valueRenderOption=UNFORMATTED_VALUE');
   const row = ((j.values || [])[0] || []).map(x => String(x == null ? '' : x).trim().normalize('NFC').toUpperCase());
-  const i = row.indexOf(name.normalize('NFC').toUpperCase());
-  return i < 0 ? null : kvrColLetter(i);
+  return name => { const i = row.indexOf(name.normalize('NFC').toUpperCase()); return i < 0 ? null : kvrColLetter(i); };
 }
-async function kvrReadTab(id, title) {
+async function kvrReadTab(id, title, ch) {
   const q = c => encodeURIComponent("'" + title.replace(/'/g, "''") + "'!" + c);
-  const shopCol = await kvrHeaderCol(id, title, 'Shop', q).catch(() => null);
-  const cols = ['A2:A', 'B2:B', 'C2:C', 'L2:L', 'Z2:Z'];
+  const colOf = await kvrHeaderCols(id, q), shopCol = colOf('Shop');
+  const vName = ch === 'S' ? 'Tổng tiền sản phẩm' : 'Tổng tiền hàng sau chiết khấu';
+  const vCol = colOf(vName), vsCol = ch === 'S' ? colOf('Voucher người bán') : null;
+  // Thiếu cột thì báo lỗi, không âm thầm quay về "Tổng giá trị" (đã trừ voucher sàn)
+  if (!vCol || (ch === 'S' && !vsCol)) throw new Error('Tab "' + title + '" thiếu cột "' + (vCol ? 'Voucher người bán' : vName) + '"');
+  const cols = ['A2:A', 'B2:B', 'C2:C', 'L2:L', vCol + '2:' + vCol, (vsCol || vCol) + '2:' + (vsCol || vCol)];
   if (shopCol) cols.push(shopCol + '2:' + shopCol);
   const ranges = cols.map(c => 'ranges=' + q(c)).join('&');
   const j = await kvrSheets(id + '/values:batchGet?' + ranges + '&majorDimension=COLUMNS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER');
   const g = i => { const v = (j.valueRanges || [])[i]; return (v && v.values && v.values[0]) || []; };
-  const A = g(0), B = g(1), C = g(2), L = g(3), Z = g(4), SH = shopCol ? g(5) : [];
+  const A = g(0), B = g(1), C = g(2), L = g(3), Z = g(4), VS = vsCol ? g(5) : [], SH = shopCol ? g(6) : [];
   const n = Math.max(A.length, B.length, C.length);
   const map = new Map(); let last = null;
   for (let i = 0; i < n; i++) {
@@ -25742,7 +25750,7 @@ async function kvrReadTab(id, title) {
       last = o;
     } else if (!last) continue;
     // Tiền chỉ nằm ở dòng đầu của đơn: lấy giá trị số đầu tiên gặp
-    if (!last.hv && typeof Z[i] === 'number') { last.v = Z[i]; last.hv = true; }
+    if (!last.hv && typeof Z[i] === 'number') { last.v = Z[i] - (Number(VS[i]) || 0); last.hv = true; }
     if (!last.hr && typeof L[i] === 'number') { last.r = L[i]; last.hr = true; }
   }
   return Array.from(map.values());
@@ -25756,7 +25764,7 @@ async function kvrLoadMonth(wh, month) {
   for (const [c, name] of [['S', 'Shopee'], ['T', 'TikTok']]) {
     const want = (name + ' - ' + KVR_WH[wh].kho).toUpperCase().normalize('NFC');
     const title = tabs.find(t => t.toUpperCase().normalize('NFC') === want);
-    out[c] = title ? { orders: await kvrReadTab(f.id, title) } : { orders: [], missing: true };
+    out[c] = title ? { orders: await kvrReadTab(f.id, title, c) } : { orders: [], missing: !KVR_NO_ORDER.has(key + '|' + c) };
   }
   return (KVR.data[key] = out);
 }
@@ -25766,6 +25774,120 @@ async function kvrLoadMonths(force) {
   KVR.months = j.months || []; KVR.files = {};
   KVR.months.forEach(m => { KVR.files[m.month] = m; });
   KVR.monthsAt = Date.now();
+}
+
+// ── SKU ĐÃ BÁN TẠI KHO (kvrSku*) — Tân chốt 2026-12-29 ──
+//  Nguồn: cùng Sheet "Đơn Kho Vận SW", đọc cấp DÒNG SẢN PHẨM: E=Mã SP Salework, F=Số lượng, G=Giá Salework, I=Tên trên sàn.
+//  Tháng đã xong: chỉ đơn THÀNH CÔNG (cùng cách đếm với "TK SP Salework"). Tháng đang chạy: mọi đơn trừ HỦY/THẤT THU, so cùng khoảng ngày.
+//  Chỉ đọc tháng đang xem + tháng trước; lỗi ở đây không ảnh hưởng phần còn lại của báo cáo.
+KVR.sku = {}; KVR.skuErr = {};
+async function kvrSkuReadTab(id, title) {
+  const q = c => encodeURIComponent("'" + title.replace(/'/g, "''") + "'!" + c);
+  const j = await kvrSheets(id + '/values:batchGet?' + ['A2:C', 'E2:G', 'I2:I'].map(c => 'ranges=' + q(c)).join('&') + '&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER');
+  const g = i => ((j.valueRanges || [])[i] || {}).values || [];
+  const O = g(0), P = g(1), N = g(2), out = []; let s = '', d = 0;
+  for (let i = 0; i < Math.max(O.length, P.length, N.length); i++) {
+    const o = O[i] || [], p = P[i] || [], ten = String((N[i] || [])[0] ?? '').trim().replace(/\s+-$/, '');
+    if (o[0] != null && o[0] !== '') { s = String(o[1] ?? '').trim().toUpperCase(); d = typeof o[2] === 'number' ? new Date((Math.floor(o[2]) - 25569) * 86400000).getUTCDate() : 0; }
+    const ma = String(p[0] ?? '').trim();
+    if (!ma && !ten) continue;
+    out.push({ ma, ten, s, d, sl: Number(p[1]) || 0, gia: Number(p[2]) || 0 });
+  }
+  return out;
+}
+async function kvrSkuLoadMonth(wh, month) {
+  const key = month + '|' + wh;
+  if (KVR.sku[key]) return KVR.sku[key];
+  const f = KVR.files[month]; if (!f) return null;
+  const tabs = await kvrTabNames(f.id), out = {};
+  for (const [c, name] of [['S', 'Shopee'], ['T', 'TikTok']]) {
+    const want = (name + ' - ' + KVR_WH[wh].kho).toUpperCase().normalize('NFC');
+    const title = tabs.find(t => t.toUpperCase().normalize('NFC') === want);
+    out[c] = title ? await kvrSkuReadTab(f.id, title) : KVR_NO_ORDER.has(key + '|' + c) ? [] : null; // null = thiếu tab
+  }
+  return (KVR.sku[key] = out);
+}
+async function kvrSkuLoad(wh, month) {
+  const st = KVR.st[wh], pm = kvrPrevMonth(month);
+  delete KVR.skuErr[wh];
+  try {
+    await kvrSkuLoadMonth(wh, month);
+    if (KVR.files[pm]) await kvrSkuLoadMonth(wh, pm);
+    try { await giaLoadCatalogIfNeeded(); } catch (e) { /* thiếu danh mục: vẫn hiện tên trên sàn */ }
+  } catch (e) { KVR.skuErr[wh] = e.message; }
+  if (st.month === month && st.view) kvrSkuRender(wh);
+}
+// Gộp theo mã SKU. null = thiếu tháng hoặc thiếu tab của kênh đang chọn
+function kvrSkuAgg(data, ch, running, maxDay) {
+  if (!data) return null;
+  const map = new Map(), no = { n: 0 };
+  for (const c of ['S', 'T']) {
+    if (ch !== 'ALL' && ch !== c) continue;
+    if (!data[c]) return null;
+    for (const r of data[c]) {
+      if (maxDay && r.d > maxDay) continue;
+      if (running ? r.s === 'HỦY' || r.s === 'THẤT THU' : r.s !== 'THÀNH CÔNG') continue;
+      if (!r.ma) { no.n++; continue; }
+      let e = map.get(r.ma); if (!e) { e = { ten: r.ten, sl: 0, dt: 0 }; map.set(r.ma, e); }
+      e.sl += r.sl; e.dt += r.sl * r.gia; if (!e.ten) e.ten = r.ten;
+    }
+  }
+  return { map, noCode: no.n };
+}
+function kvrSkuRender(wh) {
+  const st = KVR.st[wh], P = 'kvr-' + wh + '-sku-', note = document.getElementById(P + 'note'); if (!note || !st.view) return;
+  const f = st.sku || (st.sku = { nganh: 'all', ncc: '', q: '', limit: 30 }); f.rows = null;
+  const table = document.getElementById(P + 'table'), count = document.getElementById(P + 'count');
+  const data = KVR.sku[st.month + '|' + wh], pm = st.view.pm, pdata = KVR.sku[pm + '|' + wh];
+  const err = KVR.skuErr[wh], wait = !data || (KVR.files[pm] && !pdata);
+  if (wait) {
+    table.innerHTML = ''; count.textContent = '';
+    note.textContent = err ? 'Chưa đọc được danh sách SKU: ' + err + '. Bấm "Tải / làm mới dữ liệu" để thử lại.' : 'Đang đọc danh sách SKU của ' + kvrMonthLabel(st.month) + '...';
+    return;
+  }
+  const running = st.view.isCur, chan = ['S', 'T'].filter(c => st.ch === 'ALL' || st.ch === c);
+  const miss = chan.filter(c => !data[c]).map(c => c === 'S' ? 'Shopee' : 'TikTok');
+  const shown = Object.fromEntries(['S', 'T'].map(c => [c, data[c] || []]));
+  const cut = running ? Math.min(st.view.maxDay, st.view.cur.lastD || st.view.maxDay) : 0;
+  const cur = kvrSkuAgg(shown, st.ch, running, cut), prev = miss.length ? null : kvrSkuAgg(pdata, st.ch, running, cut);
+  const cat = GIA.catalog || {};
+  f.rows = [...cur.map].filter(([, p]) => p.sl > 0).map(([ma, p]) => {
+    const e = cat[ma] || {};
+    return { ma, ten: e.ten || p.ten || ma, ncc: String(e.ncc || 'Chưa rõ').trim(), nganh: String(e.nganhHang || 'Chưa phân loại').trim(), sl: p.sl, dt: p.dt, prev: prev ? (prev.map.get(ma)?.sl || 0) : null };
+  }).sort((a, b) => b.sl - a.sl || a.ma.localeCompare(b.ma));
+  const pmL = kvrMonthLabel(pm).toLowerCase();
+  note.textContent = (miss.length ? 'Thiếu dữ liệu ' + miss.join(', ') + ' của tháng này, số bên dưới chưa đủ. ' : '')
+    + (running ? 'Tháng đang chạy: tính đơn thành công và đơn chưa hoàn tất, không tính đơn hủy / thất thu; dữ liệu ngày 1–' + cut + ', so cùng khoảng ngày của ' + pmL + '. ' : 'Chỉ tính đơn thành công, không tính đơn hủy / thất thu; so với ' + pmL + '. ')
+    + 'Tháng tính theo ngày tạo đơn. Giá trị bán = số lượng × giá Salework, chỉ để tham khảo.'
+    + (prev ? '' : ' Không đủ dữ liệu ' + pmL + ' để so sánh.')
+    + (cur.noCode ? ' Có ' + fmtNum(cur.noCode) + ' dòng hàng chưa gắn mã SKU Salework nên không có trong bảng.' : '');
+  const sel = document.getElementById(P + 'nganh'), list = [...new Set(f.rows.map(r => r.nganh))].sort((a, b) => a.localeCompare(b, 'vi'));
+  if (f.nganh !== 'all' && !list.includes(f.nganh)) f.nganh = 'all';
+  sel.innerHTML = '<option value="all">Tất cả ngành</option>' + list.map(n => '<option value="' + kvrEsc(n) + '">' + kvrEsc(n) + '</option>').join('');
+  sel.value = f.nganh;
+  kvrSkuTable(wh);
+}
+function kvrSkuFiltered(wh) {
+  const f = KVR.st[wh].sku, low = s => s.normalize('NFC').toLowerCase(), ncc = low(f.ncc), q = low(f.q);
+  return (f.rows || []).filter(r => (f.nganh === 'all' || r.nganh === f.nganh) && low(r.ncc).includes(ncc) && low(r.ten + ' ' + r.ma).includes(q));
+}
+function kvrSkuTable(wh) {
+  const f = KVR.st[wh].sku, P = 'kvr-' + wh + '-sku-'; if (!f || !f.rows) return;
+  const rows = kvrSkuFiltered(wh), left = rows.length - f.limit;
+  document.getElementById(P + 'count').textContent = fmtNum(rows.length) + ' SKU · SL: ' + fmtNum(rows.reduce((s, r) => s + r.sl, 0));
+  document.getElementById(P + 'table').innerHTML = !rows.length ? '<div class="report-note">Không có SKU nào.</div>' :
+    reportTable(['#', 'Tên sản phẩm / SKU', 'Nhà cung cấp', 'Ngành hàng', 'Số lượng bán ↓', 'So tháng trước', 'Giá trị bán · tham khảo'], rows.slice(0, f.limit).map((r, i) => [i + 1, kvrEsc(r.ten) + '<div style="font-size:11px;color:var(--text2)">' + kvrEsc(r.ma) + '</div>', kvrEsc(r.ncc), kvrEsc(r.nganh), '<b>' + fmtNum(r.sl) + '</b>', reportGrowth(r.sl, r.prev), bcspN(r.dt)]))
+    + (left > 0 ? '<div style="display:flex;gap:8px;margin-top:10px"><button class="sw-btn-sm" onclick="kvrSkuMore(\'' + wh + '\',30)">Xem thêm 30 SKU</button><button class="sw-btn-sm" onclick="kvrSkuMore(\'' + wh + '\',1e6)">Xem tất cả ' + fmtNum(rows.length) + ' SKU</button></div>' : '');
+}
+function kvrSkuSet(wh, k, v) {
+  const st = KVR.st[wh], f = st.sku || (st.sku = { nganh: 'all', ncc: '', q: '', limit: 30 });
+  f[k] = k === 'nganh' ? v : (v || '').trim(); f.limit = 30; kvrSkuTable(wh);
+}
+function kvrSkuMore(wh, n) { KVR.st[wh].sku.limit += n; kvrSkuTable(wh); }
+function kvrSkuExport(wh) {
+  const st = KVR.st[wh], rows = st.sku && st.sku.rows ? kvrSkuFiltered(wh) : [];
+  if (!rows.length) return;
+  reportExport(rows.map(r => ({ 'SKU': r.ma, 'Tên sản phẩm': r.ten, 'Ngành hàng': r.nganh, 'Nhà cung cấp': r.ncc, 'Số lượng bán': r.sl, 'SL tháng trước': r.prev == null ? '' : r.prev, 'Giá trị bán tham khảo': r.dt })), 'SKU_ban_kho_' + wh + '_' + st.month + (st.ch === 'ALL' ? '' : st.ch === 'S' ? '_Shopee' : '_TikTok'));
 }
 
 // ── Giao diện ──
@@ -25779,7 +25901,7 @@ function kvrBuildHtml(wh) {
   <div id="${P}growth"></div>
   <div class="card">
     <div class="card-title"><span class="dot" style="background:var(--navy2)"></span> 📈 ${KVR_WH[wh].title}
-      <span style="font-size:11px;font-weight:400;color:var(--text2);margin-left:8px">— ${KVR_WH[wh].sub} · đơn tạo trong tháng, Shopee + TikTok</span></div>
+      <span style="font-size:11px;font-weight:400;color:var(--text2);margin-left:8px">— ${KVR_WH[wh].sub} · đơn tạo trong tháng, Shopee + TikTok · giá trị đơn = tiền hàng sau khuyến mãi của shop, không trừ voucher Shopee / TikTok, chưa trừ phí sàn</span></div>
     <div class="kvr-bar">
       <select id="${P}month" class="kvr-sel" onchange="kvrOnMonth('${wh}',this.value)"></select>
       <span id="${P}chbtns">
@@ -25806,6 +25928,15 @@ function kvrBuildHtml(wh) {
         </span></div>
       <div id="${P}shopnote" class="kvr-note"></div>
       <div style="overflow-x:auto"><table class="th-shop-table kvr-shop-tbl" id="${P}shoptbl"></table></div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="card-title"><span class="dot" style="background:var(--navy2)"></span> SKU đã bán tại kho</div>
+      <div id="${P}sku-note" class="report-note"></div>
+      <div class="report-filters"><select id="${P}sku-nganh" aria-label="Lọc ngành hàng" onchange="kvrSkuSet('${wh}','nganh',this.value)"><option value="all">Tất cả ngành</option></select>
+        <input placeholder="Tìm nhà cung cấp..." oninput="kvrSkuSet('${wh}','ncc',this.value)">
+        <input placeholder="Tìm tên / mã SKU..." oninput="kvrSkuSet('${wh}','q',this.value)">
+        <button class="sw-btn-sm" onclick="kvrSkuExport('${wh}')">↓ Xuất Excel theo bộ lọc</button><span id="${P}sku-count"></span></div>
+      <div id="${P}sku-table"></div>
     </div>
     <div class="card nv-panel">
       <div class="card-title"><span class="dot" style="background:#2563eb"></span> Đơn &amp; doanh thu theo trạng thái <span id="${P}cmp1" style="font-size:11px;font-weight:400;color:var(--text2);margin-left:8px"></span></div>
@@ -25884,6 +26015,7 @@ async function kvrLoad(wh, force) {
     await kvrGetToken(); // phải là lệnh đầu tiên khi bấm nút (để popup đăng nhập không bị chặn)
     if (force) {
       delete KVR.data[month + '|' + wh]; delete KVR.data[pm + '|' + wh];
+      delete KVR.sku[month + '|' + wh]; delete KVR.sku[pm + '|' + wh];
       if (KVR.files[month]) delete KVR.tabs[KVR.files[month].id];
       if (KVR.files[pm]) delete KVR.tabs[KVR.files[pm].id];
       try { await kvrLoadMonths(true); } catch (e) { /* giữ danh sách cũ */ }
@@ -25896,6 +26028,7 @@ async function kvrLoad(wh, force) {
     const prev = KVR.files[pm] ? await kvrLoadMonth(wh, pm) : null;
     if (seq !== st.seq) return;
     st.cur = cur; st.prev = prev; kvrRender(wh);
+    await kvrSkuLoad(wh, month); // đọc trước lịch sử để bảng SKU hiện sớm; lỗi được báo ngay trong bảng
     ReportGrowth.loadWarehouseHistory(wh,force);
   } catch (e) {
     if (seq === st.seq) kvrSetStatus(wh, '❌ ' + e.message, 'err');
@@ -25959,7 +26092,7 @@ function kvrRender(wh) {
   document.getElementById(P + 'kpi').innerHTML = `
     <div class="kpi-card navy"><div class="kpi-label">Tổng số đơn</div><div class="kpi-value">${fmtNum(cur.n)}</div>
       <div class="kpi-sub">${kvrDelta(cur.n, prev ? prev.n : null)}${cmpTxt}</div></div>
-    <div class="kpi-card orange"><div class="kpi-label">Giá trị đơn (Tổng giá trị)</div><div class="kpi-value" title="${fmtMoney(cur.v)}">${kvrShort(cur.v)}</div>
+    <div class="kpi-card orange"><div class="kpi-label">Giá trị đơn (không trừ voucher sàn)</div><div class="kpi-value" title="${fmtMoney(cur.v)}">${kvrShort(cur.v)}</div>
       <div class="kpi-sub">${kvrDelta(cur.v, prev ? prev.v : null)}${cmpTxt}</div></div>
     <div class="kpi-card green"><div class="kpi-label">${revName}</div><div class="kpi-value" title="${fmtMoney(cur.r)}">${kvrShort(cur.r)}</div>
       <div class="kpi-sub">${kvrDelta(cur.r, prev ? prev.r : null)}${cmpTxt}<br>${revSub}</div></div>
@@ -25969,6 +26102,7 @@ function kvrRender(wh) {
   ReportGrowth.warehouses(wh);
   kvrRenderKpi2(wh);
   kvrRenderShop(wh);
+  kvrSkuRender(wh);
   // Bảng trạng thái
   const states = st.view.states;
   let h = `<thead><tr><th style="text-align:left">Trạng thái</th><th>Số đơn</th><th>% đơn</th><th>Giá trị đơn</th><th>${st.ch === 'S' ? 'Doanh thu thực' : st.ch === 'T' ? 'Doanh thu ước tính' : 'Doanh thu'}</th><th>Số đơn ${kvrMonthLabel(pm).replace('Tháng ', 'T')}</th><th>Chênh lệch</th></tr></thead><tbody>`;
@@ -27407,7 +27541,7 @@ function home2hReturn(){
 <script>
 /* Read-only summaries. Missing periods stay null; attribution uses the union of both periods. */
 const ReportGrowth=(()=>{
- const models=new Map(),choices=new Map(),historyJobs=new Map(),historyStatus=new Map();
+ const models=new Map(),choices=new Map(),historyJobs=new Map(),historyStatus=new Map(),historyErrors=new Map();
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const num=n=>Number(n).toLocaleString('vi-VN',{maximumFractionDigits:0});
  const previous=m=>{const [y,n]=m.split('-').map(Number);return(n===1?y-1:y)+'-'+String(n===1?12:n-1).padStart(2,'0');};
@@ -27428,10 +27562,10 @@ const ReportGrowth=(()=>{
   const years=[...new Set([2025,2026,selectedYear,...keys.map(k=>Number(k.slice(0,4)))])].sort();
   const tracking=m.unit==='đ'?'Theo dõi doanh thu':'Theo dõi sản lượng';
   html+='<div class="rg-heading"><h3>'+tracking+'</h3></div><p class="rg-note" data-rg-history-status>'+esc(historyStatus.get(id)||'')+'</p><div class="rg-years">';
-  for(const year of years){const hr=[],have=[];for(let i=1;i<=12;i++){const key=year+'-'+String(i).padStart(2,'0'),value=history[key]??null,pv=history[previous(key)]??null;if(value!=null)have.push(value);hr.push(value==null?['T'+i,m.availableMonths?.includes(key)?'Chưa đọc được':'','','','']:['T'+i,num(value),pv==null?'—':num(pv),delta(value,pv),esc(change(value,pv))]);}
+  for(const year of years){const hr=[],have=[];for(let i=1;i<=12;i++){const key=year+'-'+String(i).padStart(2,'0'),value=history[key]??null,pv=history[previous(key)]??null;if(value!=null)have.push(value);hr.push(value==null?['T'+i,m.monthState?.[key]||'','','','']:['T'+i,num(value),pv==null?'—':num(pv),delta(value,pv),esc(change(value,pv))]);}
    html+='<details class="rg-history" data-rg-year="'+year+'" open><summary>'+tracking+' · '+year+'</summary>'+table(['Tháng',m.label,'Tháng trước','Chênh lệch','Tăng/giảm'],hr)+'<p class="rg-note">Đã có '+have.length+'/12 tháng · Tổng năm '+year+' (các tháng có dữ liệu): <b>'+num(have.reduce((a,b)=>a+b,0))+' '+metric+'</b>.</p></details>';
   }
-  html+='</div><p class="rg-note">Chỉ tiêu đang theo dõi: '+esc(m.label)+'. Tháng chưa có dữ liệu để trống, không coi là 0. Tháng đang chạy chưa đủ kỳ nên % chỉ để tham khảo. SG/HN: tháng đã có nguồn nhưng chưa đọc thành công ghi “Chưa đọc được”.</p>'+impact;
+  html+='</div><p class="rg-note">Chỉ tiêu đang theo dõi: '+esc(m.label)+'. Tháng chưa có dữ liệu để trống, không coi là 0. Tháng đang chạy chưa đủ kỳ nên % chỉ để tham khảo. SG/HN: “Đang tải” là chưa tới lượt đọc, “Chưa đọc được” là đọc bị lỗi, “Thiếu …” là Sheet chưa có dữ liệu kênh đó.</p>'+impact;
   host.innerHTML=html+'</section>';host.querySelector('[data-rg-dimension]').onchange=e=>{choices.set(id,e.target.value);render(id);};
  }
  function mount(id,m){models.set(id,m);render(id);}
@@ -27445,7 +27579,8 @@ const ReportGrowth=(()=>{
   const missing=data=>!data||['S','T'].filter(c=>st.ch==='ALL'||st.ch===c).some(c=>!data[c]||data[c].missing),comparable=!missing(st.cur)&&!missing(st.prev),field=running?'v':'okV',dimensions={};
   for(const [label,channel]of [['Shop',false],['Kênh',true]]){const group=a=>{const out=new Map();a?.shops.forEach((p,key)=>{const k=channel?p.c:key,name=channel?(p.c==='S'?'Shopee':'TikTok'):(p.name+' · '+(p.c==='S'?'Shopee':'TikTok')),old=out.get(k);out.set(k,{name,value:(old?.value||0)+(p[field]||0)});});return out;};dimensions[label]={now:group(cur),before:comparable?group(prev):null};}
   const history={};Object.keys(KVR.data).filter(k=>k.endsWith('|'+wh)).forEach(k=>{const data=KVR.data[k];if(!missing(data))history[k.split('|')[0]]=kvrAgg(data,st.ch,0)[field];});
-  mount('kvr-'+wh+'-growth',{key:st.month,label:running?'Giá trị đặt hàng':'Giá trị đơn thành công',unit:'đ',now:cur[field],before:comparable?prev[field]:null,period:(wh==='SG'?'SG':'HN')+' · '+month(st.month),compare:month(previous(st.month))+(cut?' · ngày 1–'+cut:''),note:(cut?'So cùng ngày 1–'+cut+' theo ngày tạo đơn mới nhất đã ghi nhận. ':'So hai tháng đầy đủ. ')+(running?'Đơn chưa hoàn tất: dùng giá trị đặt hàng. ':'Dùng giá trị đơn thành công, không phải doanh thu thực nhận. ')+(comparable?'':'Thiếu kỳ hoặc kênh dữ liệu: không tính tăng/giảm.'),dimensions,history,availableMonths:Object.keys(KVR.files||{}),extra:{label:'Số đơn',value:num(cur.n),note:comparable?change(cur.n,prev.n):'Chưa có dữ liệu so sánh'}});
+  const monthState={};for(const k of Object.keys(KVR.files||{})){if(history[k]!=null)continue;const data=KVR.data[k+'|'+wh],lack=data?['S','T'].filter(c=>(st.ch==='ALL'||st.ch===c)&&(!data[c]||data[c].missing)).map(c=>c==='S'?'Shopee':'TikTok'):[];monthState[k]=lack.length?'Thiếu '+lack.join(', '):historyErrors.get(wh)?.has(k)?'Chưa đọc được':'Đang tải';}
+  mount('kvr-'+wh+'-growth',{key:st.month,label:running?'Giá trị đặt hàng':'Giá trị đơn thành công',unit:'đ',now:cur[field],before:comparable?prev[field]:null,period:(wh==='SG'?'SG':'HN')+' · '+month(st.month),compare:month(previous(st.month))+(cut?' · ngày 1–'+cut:''),note:(cut?'So cùng ngày 1–'+cut+' theo ngày tạo đơn mới nhất đã ghi nhận. ':'So hai tháng đầy đủ. ')+(running?'Đơn chưa hoàn tất: dùng giá trị đặt hàng. ':'Dùng giá trị đơn thành công, không phải doanh thu thực nhận. ')+(comparable?'':'Thiếu kỳ hoặc kênh dữ liệu: không tính tăng/giảm.'),dimensions,history,monthState,extra:{label:'Số đơn',value:num(cur.n),note:comparable?change(cur.n,prev.n):'Chưa có dữ liệu so sánh'}});
  }
  function historyMessage(wh,text){const id='kvr-'+wh+'-growth';historyStatus.set(id,text);const el=document.getElementById(id)?.querySelector('[data-rg-history-status]');if(el)el.textContent=text;}
  async function loadWarehouseHistory(wh,force=false){
@@ -27453,12 +27588,12 @@ const ReportGrowth=(()=>{
   const months=Object.keys(KVR.files||{}).filter(k=>/^\d{4}-\d{2}$/.test(k)).sort(),job={rerun:false};
   const st=KVR.st[wh];if(!st?.cur||!months.length)return;
   if(force)for(const m of months){if(m!==st.month&&m!==previous(st.month))delete KVR.data[m+'|'+wh];}
-  historyJobs.set(wh,job);
+  historyJobs.set(wh,job);historyErrors.set(wh,new Set());
   job.promise=(async()=>{
    let done=0;const errors=[];
    historyMessage(wh,'Đang tải lịch sử '+wh+': 0/'+months.length+' tháng. Anh không cần chọn từng tháng.');
    for(const m of months){
-    try{await kvrLoadMonth(wh,m);}catch(error){errors.push(m);}
+    try{await kvrLoadMonth(wh,m);}catch(error){errors.push(m);historyErrors.get(wh).add(m);}
     // Show every successfully read month immediately, while later months continue loading.
     done++;warehouses(wh);historyMessage(wh,'Đang tải lịch sử '+wh+': '+done+'/'+months.length+' tháng'+(errors.length?' · '+errors.length+' tháng chưa đọc được.':'.'));
    }
