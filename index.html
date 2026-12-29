@@ -1061,6 +1061,15 @@
   #page-bc-sg .kpi-card .kvr-down, #page-bc-hn .kpi-card .kvr-down { background:#dc2626; }
   #page-bc-sg .kpi-card .kvr-neu, #page-bc-hn .kpi-card .kvr-neu { background:rgba(148,163,184,.45); }
 
+/* 2026-12-29 (Tân): bảng xếp hạng SKU (Báo Cáo Sản Lượng, SG, HN): tên xuống dòng, vừa 1 màn hình, chữ to */
+.sku-rank table{font-size:16px!important}
+.sku-rank th{font-size:13px!important;line-height:1.35;white-space:normal!important;vertical-align:bottom}
+.sku-rank td{font-size:16px!important;line-height:1.4;white-space:normal!important;overflow-wrap:anywhere}
+.sku-rank td>div{font-size:14px!important;margin-top:2px}
+.sku-rank td:nth-child(2){width:42%;min-width:180px}
+.sku-rank td:nth-child(3),.sku-rank td:nth-child(4){overflow-wrap:break-word}
+.sku-rank :is(td:nth-child(1),td:nth-child(n+5)){white-space:nowrap!important;overflow-wrap:normal}
+.sku-rank td:nth-child(5){font-size:17px!important}
 #bcsp-content>.card{margin-bottom:16px}.report-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}.report-note{font-size:12px;color:var(--text2);line-height:1.6;margin:10px 0 16px}.report-filters{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}.report-filters input,.report-filters select{padding:7px;border:1px solid #d1d5db;border-radius:7px;max-width:100%}.report-split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}@media(max-width:1100px){.report-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.report-split{grid-template-columns:1fr}}@media(max-width:600px){.report-kpis{grid-template-columns:1fr}}
 </style>
 <style>
@@ -22841,7 +22850,7 @@ async function bcspRender() {
     <div class="report-filters"><select id="bcsp-rank-nganh" onchange="bcspRankSet('nganh',this.value)"><option value="all">Tất cả ngành</option></select>
     <input placeholder="Tìm nhà cung cấp..." value="${bcspEsc(BCSP.ncc)}" oninput="bcspRankSet('ncc',this.value)">
     <input placeholder="Tìm tên / mã SKU..." value="${bcspEsc(BCSP.q)}" oninput="bcspRankSet('q',this.value)">
-    <button class="sw-btn-sm" onclick="bcspExport()">↓ Xuất Excel theo bộ lọc</button><span id="bcsp-rank-count"></span></div><div id="bcsp-rank-table"></div></div>
+    <button class="sw-btn-sm" onclick="bcspExport()">↓ Xuất Excel theo bộ lọc</button><span id="bcsp-rank-count"></span></div><div id="bcsp-rank-table" class="sku-rank"></div></div>
   <div class="card nv-panel"><div class="card-title">XU HƯỚNG SẢN LƯỢNG THEO THÁNG</div><div class="report-note">Tháng đang diễn ra có thể chưa đủ dữ liệu; không so trực tiếp với tháng đã kết thúc.</div><div style="height:320px"><canvas id="bcsp-trend"></canvas></div></div>`;
   Object.values(BCSP.charts).forEach(c => { try { c.destroy(); } catch(e) {} }); BCSP.charts = {};
   const months = Object.keys(BCSP.byMonth).sort();
@@ -25633,6 +25642,8 @@ function ccExportExcel() {
 //  GIÁ TRỊ ĐƠN (Tân chốt 2026-12-29): tiền hàng trừ khuyến mãi SHOP chịu, KHÔNG trừ voucher của sàn. Tìm cột theo tên tiêu đề:
 //   Shopee = "Tổng tiền sản phẩm" − "Voucher người bán"; TikTok = "Tổng tiền hàng sau chiết khấu".
 //   Trước đó dùng cột Z "Tổng giá trị" = số khách trả, đã trừ cả voucher sàn nên thấp hơn thực tế.
+//  ĐƠN GỬI MẪU KOC (Tân chốt 2026-12-29): đơn TikTok có "Tổng tiền hàng" = 0. Vẫn tính vào số đơn và sản lượng của kho gửi,
+//   hiện thêm dòng riêng, nhưng KHÔNG tính vào giá trị trung bình 1 đơn (cờ o.m, số sản phẩm o.q).
 //  LƯU Ý: TikTok ghi "Doanh thu ước tính" cả cho đơn HỦY/THẤT THU (Shopee ghi 0) → các chỉ số MỚI chỉ tính doanh thu đơn THÀNH CÔNG;
 //  4 ô KPI cũ + bảng trạng thái giữ nguyên cách tính theo yêu cầu của Tân (2026-10-16).
 // ══════════════════════════════════════════════════════════════
@@ -25730,12 +25741,15 @@ async function kvrReadTab(id, title, ch) {
   // Thiếu cột thì báo lỗi, không âm thầm quay về "Tổng giá trị" (đã trừ voucher sàn)
   if (!vCol || (ch === 'S' && !vsCol)) throw new Error('Tab "' + title + '" thiếu cột "' + (vCol ? 'Voucher người bán' : vName) + '"');
   const cols = ['A2:A', 'B2:B', 'C2:C', 'L2:L', vCol + '2:' + vCol, (vsCol || vCol) + '2:' + (vsCol || vCol)];
+  const gCol = ch === 'T' ? colOf('Tổng tiền hàng') : null, gAt = gCol ? cols.length : -1;
+  if (gCol) cols.push(gCol + '2:' + gCol, 'F2:F'); // F = Số lượng (Salework)
+  const shAt = cols.length;
   if (shopCol) cols.push(shopCol + '2:' + shopCol);
   const ranges = cols.map(c => 'ranges=' + q(c)).join('&');
   const j = await kvrSheets(id + '/values:batchGet?' + ranges + '&majorDimension=COLUMNS&valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER');
   const g = i => { const v = (j.valueRanges || [])[i]; return (v && v.values && v.values[0]) || []; };
-  const A = g(0), B = g(1), C = g(2), L = g(3), Z = g(4), VS = vsCol ? g(5) : [], SH = shopCol ? g(6) : [];
-  const n = Math.max(A.length, B.length, C.length);
+  const A = g(0), B = g(1), C = g(2), L = g(3), Z = g(4), VS = vsCol ? g(5) : [], SH = shopCol ? g(shAt) : [], G = gCol ? g(gAt) : [], Q = gCol ? g(gAt + 1) : [];
+  const n = Math.max(A.length, B.length, C.length, Q.length);
   const map = new Map(); let last = null;
   for (let i = 0; i < n; i++) {
     const code = A[i];
@@ -25743,12 +25757,13 @@ async function kvrReadTab(id, title, ch) {
       const k = String(code); let o = map.get(k);
       if (!o) {
         const ser = C[i];
-        o = { s: String(B[i] == null ? '' : B[i]).trim().toUpperCase() || '(KHÔNG RÕ)', d: typeof ser === 'number' ? new Date((Math.floor(ser) - 25569) * 86400000).getUTCDate() : 0, v: 0, r: 0, hv: false, hr: false,
+        o = { s: String(B[i] == null ? '' : B[i]).trim().toUpperCase() || '(KHÔNG RÕ)', d: typeof ser === 'number' ? new Date((Math.floor(ser) - 25569) * 86400000).getUTCDate() : 0, v: 0, r: 0, hv: false, hr: false, m: G[i] === 0, q: 0,
           sh: String(SH[i] == null ? '' : SH[i]).trim() || '(Không rõ shop)' };
         map.set(k, o);
       }
       last = o;
     } else if (!last) continue;
+    last.q += Number(Q[i]) || 0;
     // Tiền chỉ nằm ở dòng đầu của đơn: lấy giá trị số đầu tiên gặp
     if (!last.hv && typeof Z[i] === 'number') { last.v = Z[i] - (Number(VS[i]) || 0); last.hv = true; }
     if (!last.hr && typeof L[i] === 'number') { last.r = L[i]; last.hr = true; }
@@ -25861,6 +25876,8 @@ function kvrSkuRender(wh) {
     + 'Tháng tính theo ngày tạo đơn. Giá trị bán = số lượng × giá Salework, chỉ để tham khảo.'
     + (prev ? '' : ' Không đủ dữ liệu ' + pmL + ' để so sánh.')
     + (cur.noCode ? ' Có ' + fmtNum(cur.noCode) + ' dòng hàng chưa gắn mã SKU Salework nên không có trong bảng.' : '');
+  const mau = st.ch === 'S' || !st.cur || !st.cur.T ? 0 : st.cur.T.orders.reduce((t, o) => t + (o.m && (!cut || o.d <= cut) && (running ? o.s !== 'HỦY' && o.s !== 'THẤT THU' : o.s === 'THÀNH CÔNG') ? o.q : 0), 0);
+  if (mau) note.textContent += ' Số lượng gồm ' + fmtNum(mau) + ' sản phẩm gửi mẫu KOC (0đ).';
   const sel = document.getElementById(P + 'nganh'), list = [...new Set(f.rows.map(r => r.nganh))].sort((a, b) => a.localeCompare(b, 'vi'));
   if (f.nganh !== 'all' && !list.includes(f.nganh)) f.nganh = 'all';
   sel.innerHTML = '<option value="all">Tất cả ngành</option>' + list.map(n => '<option value="' + kvrEsc(n) + '">' + kvrEsc(n) + '</option>').join('');
@@ -25936,7 +25953,7 @@ function kvrBuildHtml(wh) {
         <input placeholder="Tìm nhà cung cấp..." oninput="kvrSkuSet('${wh}','ncc',this.value)">
         <input placeholder="Tìm tên / mã SKU..." oninput="kvrSkuSet('${wh}','q',this.value)">
         <button class="sw-btn-sm" onclick="kvrSkuExport('${wh}')">↓ Xuất Excel theo bộ lọc</button><span id="${P}sku-count"></span></div>
-      <div id="${P}sku-table"></div>
+      <div id="${P}sku-table" class="sku-rank"></div>
     </div>
     <div class="card nv-panel">
       <div class="card-title"><span class="dot" style="background:#2563eb"></span> Đơn &amp; doanh thu theo trạng thái <span id="${P}cmp1" style="font-size:11px;font-weight:400;color:var(--text2);margin-left:8px"></span></div>
@@ -26040,20 +26057,24 @@ function kvrAgg(data, ch, maxDay) {
   if (!data) return null;
   const a = { n: 0, v: 0, r: 0, rS: 0, rT: 0, by: new Map(), days: [],
     // Chỉ số mới (Pha 1): ok* = đơn THÀNH CÔNG, loss* = HỦY + THẤT THU, shops = theo Kênh|Shop, lastD = ngày tạo đơn muộn nhất có dữ liệu
-    okN: 0, okV: 0, okR: 0, okRS: 0, okRT: 0, lossN: 0, lossV: 0, closedN: 0, lastD: 0, shops: new Map() };
+    okN: 0, okV: 0, okR: 0, okRS: 0, okRT: 0, lossN: 0, lossV: 0, closedN: 0, lastD: 0, shops: new Map(),
+    mN: 0, mQ: 0, mOk: 0 }; // đơn gửi mẫu KOC: số đơn, số sản phẩm, số đơn thành công
   for (const c of ['S', 'T']) {
     if (ch !== 'ALL' && ch !== c) continue;
     const x = data[c]; if (!x) continue;
     for (const o of x.orders) {
       if (maxDay && o.d > maxDay) continue;
       a.n++; a.v += o.v; a.r += o.r; if (c === 'S') a.rS += o.r; else a.rT += o.r;
+      if (o.m) { a.mN++; a.mQ += o.q; }
       if (o.d > a.lastD) a.lastD = o.d;
       const isOk = o.s === 'THÀNH CÔNG', isLoss = o.s === 'HỦY' || o.s === 'THẤT THU';
       if (isOk) { a.okN++; a.okV += o.v; a.okR += o.r; if (c === 'S') a.okRS += o.r; else a.okRT += o.r; }
+      if (isOk && o.m) a.mOk++;
       if (isLoss) { a.lossN++; a.lossV += o.v; }
       if (isOk || isLoss) a.closedN++;
       const sk = c + '|' + (o.sh || '(Không rõ shop)');
-      let sp = a.shops.get(sk); if (!sp) { sp = { c, name: o.sh || '(Không rõ shop)', n: 0, v: 0, okN: 0, okV: 0, lossN: 0, closedN: 0 }; a.shops.set(sk, sp); }
+      let sp = a.shops.get(sk); if (!sp) { sp = { c, name: o.sh || '(Không rõ shop)', n: 0, v: 0, okN: 0, okV: 0, lossN: 0, closedN: 0, mOk: 0 }; a.shops.set(sk, sp); }
+      if (isOk && o.m) sp.mOk++;
       sp.n++; sp.v += o.v; if (isOk) { sp.okN++; sp.okV += o.v; } if (isLoss) sp.lossN++; if (isOk || isLoss) sp.closedN++;
       let b = a.by.get(o.s); if (!b) { b = { n: 0, v: 0, r: 0 }; a.by.set(o.s, b); }
       b.n++; b.v += o.v; b.r += o.r;
@@ -26091,7 +26112,7 @@ function kvrRender(wh) {
   const revSub = st.ch === 'ALL' ? 'Shopee thực: ' + kvrShort(cur.rS) + ' · TikTok ước tính: ' + kvrShort(cur.rT) : 'Cột "' + (st.ch === 'S' ? 'Doanh thu thực' : 'Doanh thu ước tính') + '" trong Sheet';
   document.getElementById(P + 'kpi').innerHTML = `
     <div class="kpi-card navy"><div class="kpi-label">Tổng số đơn</div><div class="kpi-value">${fmtNum(cur.n)}</div>
-      <div class="kpi-sub">${kvrDelta(cur.n, prev ? prev.n : null)}${cmpTxt}</div></div>
+      <div class="kpi-sub">${kvrDelta(cur.n, prev ? prev.n : null)}${cmpTxt}${cur.mN ? '<br>Gồm ' + fmtNum(cur.mN) + ' đơn gửi mẫu KOC (0đ)' : ''}</div></div>
     <div class="kpi-card orange"><div class="kpi-label">Giá trị đơn (không trừ voucher sàn)</div><div class="kpi-value" title="${fmtMoney(cur.v)}">${kvrShort(cur.v)}</div>
       <div class="kpi-sub">${kvrDelta(cur.v, prev ? prev.v : null)}${cmpTxt}</div></div>
     <div class="kpi-card green"><div class="kpi-label">${revName}</div><div class="kpi-value" title="${fmtMoney(cur.r)}">${kvrShort(cur.r)}</div>
@@ -26110,7 +26131,7 @@ function kvrRender(wh) {
     const c = cur.by.get(s) || { n: 0, v: 0, r: 0 }, p = prev ? (prev.by.get(s) || { n: 0 }) : null;
     h += `<tr><td style="text-align:left"><span class="kvr-dot" style="background:${nvColor(kvrColor(s, states))}"></span>${kvrEsc(s)}</td><td>${fmtNum(c.n)}</td><td>${kvrPct(cur.n ? c.n / cur.n : 0)}</td><td>${fmtMoney(c.v)}</td><td>${fmtMoney(c.r)}</td><td>${p ? fmtNum(p.n) : '—'}</td><td>${kvrDelta(c.n, p ? p.n : null, s === 'HỦY' || s === 'THẤT THU')}</td></tr>`;
   });
-  h += `<tr class="kvr-total"><td style="text-align:left">Tổng</td><td>${fmtNum(cur.n)}</td><td>100%</td><td>${fmtMoney(cur.v)}</td><td>${fmtMoney(cur.r)}</td><td>${prev ? fmtNum(prev.n) : '—'}</td><td>${kvrDelta(cur.n, prev ? prev.n : null)}</td></tr></tbody>`;
+  h += `<tr class="kvr-total"><td style="text-align:left">Tổng</td><td>${fmtNum(cur.n)}</td><td>100%</td><td>${fmtMoney(cur.v)}</td><td>${fmtMoney(cur.r)}</td><td>${prev ? fmtNum(prev.n) : '—'}</td><td>${kvrDelta(cur.n, prev ? prev.n : null)}</td></tr>${cur.mN || (prev && prev.mN) ? `<tr><td style="text-align:left">Trong đó: đơn gửi mẫu KOC, ${fmtNum(cur.mQ)} sản phẩm</td><td>${fmtNum(cur.mN)}</td><td>${kvrPct(cur.n ? cur.mN / cur.n : 0)}</td><td>0đ</td><td>0đ</td><td>${prev ? fmtNum(prev.mN) : '—'}</td><td>${kvrDelta(cur.mN, prev ? prev.mN : null)}</td></tr>` : ''}</tbody>`;
   document.getElementById(P + 'tbl').innerHTML = h;
   // Donut
   if (st.charts.donut) st.charts.donut.destroy();
@@ -26142,7 +26163,8 @@ function kvrRenderKpi2(wh) {
   // Card 2 — Giá trị thất thoát
   const sub2 = kvrPct(cur.v ? cur.lossV / cur.v : 0) + ' giá trị đặt · ' + fmtNum(cur.lossN) + ' đơn hủy / thất thu';
   // Card 3 — Giá trị TB 1 đơn thành công
-  const aovC = cur.okN ? cur.okV / cur.okN : 0, aovP = prev && prev.okN ? prev.okV / prev.okN : null;
+  const tb = a => a.okN > a.mOk ? a.okV / (a.okN - a.mOk) : 0; // không tính đơn gửi mẫu 0đ
+  const aovC = tb(cur), aovP = prev && prev.okN ? tb(prev) : null;
   // Card 4 — Dự phóng (tháng đang chạy) hoặc Tỷ lệ thành công trên đơn đã có kết quả (tháng đã qua)
   let card4;
   if (v.isCur && cur.lastD) {
@@ -26164,7 +26186,7 @@ function kvrRenderKpi2(wh) {
     <div class="kpi-card red"><div class="kpi-label">Giá trị thất thoát (Hủy + Thất thu)</div><div class="kpi-value" title="${fmtMoney(cur.lossV)}">${kvrShort(cur.lossV)}</div>
       <div class="kpi-sub">${kvrDelta(cur.lossV, prev ? prev.lossV : null, true)}${cmpTxt}<br>${sub2}</div></div>
     <div class="kpi-card navy"><div class="kpi-label">Giá trị TB 1 đơn thành công</div><div class="kpi-value" title="${fmtMoney(aovC)}">${fmtMoney(Math.round(aovC))}</div>
-      <div class="kpi-sub">${kvrDelta(aovC, aovP)}${cmpTxt}<br>TB tất cả đơn: ${fmtMoney(Math.round(cur.n ? cur.v / cur.n : 0))}</div></div>
+      <div class="kpi-sub">${kvrDelta(aovC, aovP)}${cmpTxt}<br>TB tất cả đơn: ${fmtMoney(Math.round(cur.n > cur.mN ? cur.v / (cur.n - cur.mN) : 0))}${cur.mN ? '<br>Không tính đơn gửi mẫu KOC' : ''}</div></div>
     ${card4}`;
 }
 // ── Bảng Shop × Kênh + đóng góp vào biến động (Pha 1, 2026-10-16) ──
@@ -26198,12 +26220,12 @@ function kvrRenderShop(wh) {
     const c = r.c || { n: 0, v: 0, okN: 0, okV: 0, lossN: 0, closedN: 0 };
     h += `<tr><td style="text-align:left;white-space:nowrap"><span class="kvr-ch" style="background:${KVR_CH[r.ch].col}">${KVR_CH[r.ch].name}</span>${kvrEsc(r.name)}</td>
       <td>${fmtNum(c.n)}</td><td>${fmtMoney(c.v)}</td><td>${fmtMoney(c.okV)}</td><td>${kvrPct(curT ? r.cm / curT : 0)}</td>
-      <td>${c.closedN ? kvrPct(c.lossN / c.closedN) : '—'}</td><td>${c.okN ? fmtMoney(Math.round(c.okV / c.okN)) : '—'}</td>
+      <td>${c.closedN ? kvrPct(c.lossN / c.closedN) : '—'}</td><td>${c.okN > (c.mOk || 0) ? fmtMoney(Math.round(c.okV / (c.okN - (c.mOk || 0)))) : '—'}</td>
       <td>${r.pmv == null ? '—' : fmtM(r.pmv)}</td><td>${kvrDelta(r.cm, r.pmv)}</td>
       <td style="white-space:nowrap">${ctxt(r.contrib)}${cbar(r.contrib)}</td></tr>`;
   });
   h += `<tr class="kvr-total"><td style="text-align:left">Tổng</td><td>${fmtNum(cur.n)}</td><td>${fmtMoney(cur.v)}</td><td>${fmtMoney(cur.okV)}</td><td>100%</td>
-    <td>${cur.closedN ? kvrPct(cur.lossN / cur.closedN) : '—'}</td><td>${cur.okN ? fmtMoney(Math.round(cur.okV / cur.okN)) : '—'}</td>
+    <td>${cur.closedN ? kvrPct(cur.lossN / cur.closedN) : '—'}</td><td>${cur.okN > cur.mOk ? fmtMoney(Math.round(cur.okV / (cur.okN - cur.mOk))) : '—'}</td>
     <td>${prevT == null ? '—' : fmtM(prevT)}</td><td>${kvrDelta(curT, prevT)}</td><td>${prevT ? ctxt((curT - prevT) / prevT) : '<span class="kvr-neu">—</span>'}</td></tr></tbody>`;
   document.getElementById(P + 'shoptbl').innerHTML = h;
   document.getElementById(P + 'shopsub').textContent = '— ' + rows.length + ' shop · so theo ' + SM.lab.toLowerCase() + ' với ' + kvrMonthLabel(v.pm) + (v.isCur ? ' (ngày 1–' + v.maxDay + ')' : '');
