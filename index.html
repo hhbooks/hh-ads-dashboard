@@ -1229,6 +1229,9 @@
         <div class="nav-item" onclick="showPage('bc-dt',this)">
           <span class="icon">💰</span> Báo Cáo Doanh Thu
         </div>
+        <div class="nav-item" onclick="showPage('bc-don',this)">
+          <span class="icon">🧾</span> Báo Cáo Theo Đơn
+        </div>
       </div>
     </div>
 
@@ -3408,6 +3411,24 @@
         </div>
       <div id="bcdt-status" style="font-size:12px;color:var(--text2);margin:-6px 0 12px 4px">👆 Bấm "📥 Tải / làm mới từ Sheet" để đăng nhập Google và đọc dữ liệu.</div>
       <div id="bcdt-content"></div>
+    </div>
+  </div>
+
+  <!-- BÁO CÁO THEO ĐƠN — đọc thư mục Drive "Đơn Shopee Theo Tháng 2H" + file kế toán Shopee + SKU Tổng; nội dung dựng bởi BaoCaoDon -->
+  <div class="page" id="page-bc-don">
+    <div class="card">
+      <div class="card-title"><span class="dot" style="background:#ee4d2d"></span> Báo Cáo Theo Đơn</div>
+      <div class="bcd-bar">
+        <label>Từ tháng<select id="bcd-from"></select></label>
+        <label>Đến tháng<select id="bcd-to"></select></label>
+        <label>Shop<select id="bcd-shop"></select></label>
+        <button type="button" class="bcd-btn pri" id="bcd-load">Kết nối Google Drive</button>
+        <button type="button" class="bcd-btn" id="bcd-xlsx" disabled>Xuất Excel</button>
+        <a class="bcd-btn" target="_blank" rel="noopener" href="https://drive.google.com/drive/folders/1XaajZ12wsnXJSJ1xOLe7eIENeb0rDACz">Mở thư mục đơn</a>
+      </div>
+      <div id="bcd-status" class="bcd-note" role="status">Bấm Kết nối Google Drive để đọc đơn đã tải về.</div>
+      <div id="bcd-tabs" class="bcd-tabs" role="tablist"></div>
+      <div id="bcd-out"></div>
     </div>
   </div>
 
@@ -19028,6 +19049,7 @@ function showPage(name, el) {
   if (name === 'bc-sg') kvrInitPage('SG');
   if (name === 'bc-hn') kvrInitPage('HN');
   if (name === 'bc-dt') bcdtInitPage();
+  if (name === 'bc-don') BaoCaoDon.init();
   if (name === 'gia-canh-bao') giaInitPage();
   if (name === 'overview')  { sapiRenderShops(); ovUpdateGate(); updateDriveSyncStatus(); } // cập nhật card Kết Nối API + Cập Nhật CSV + gate chọn Shop/ngày ở đầu Tổng Quan
   if (name === 'ads-hourly') adshInitPage();
@@ -30506,6 +30528,407 @@ async function dcrToggleSchedule() {
 </script>
 <!-- GIAM-GIA-CUA-SHOP-END -->
 
+<!-- BAO-CAO-DON-START: Báo Cáo Theo Đơn (29/12/2026). Chỉ đọc, không ghi gì lên Drive hay Firestore. -->
+<style>
+#page-bc-don .bcd-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:16px;border:1px solid #d7e0ee;border-radius:10px;background:#fff;margin-bottom:12px}
+#page-bc-don .bcd-bar label{display:flex;flex-direction:column;gap:6px;font-size:15px;font-weight:600;color:#243b60;min-width:150px;flex:0 1 190px}
+#page-bc-don select,#page-bc-don input{font:inherit;font-weight:400;font-size:16px;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#17345d;width:100%;box-sizing:border-box}
+#page-bc-don .bcd-btn{font:inherit;font-size:15px;font-weight:600;padding:10px 16px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#243b60;cursor:pointer;text-decoration:none}
+#page-bc-don .bcd-btn.pri{background:#1b2a4e;border-color:#1b2a4e;color:#fff}
+#page-bc-don .bcd-btn:disabled{opacity:.5;cursor:default}
+#page-bc-don .bcd-note{font-size:15px;line-height:1.6;color:#5b6d85;margin:6px 0 12px}
+#page-bc-don .bcd-note.err{color:#b42318}
+#page-bc-don .bcd-warn{font-size:15px;line-height:1.6;color:#8a4b00;background:#fff7e6;border:1px solid #f0d28a;border-radius:10px;padding:12px 16px;margin:12px 0}
+#page-bc-don .bcd-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+#page-bc-don .bcd-tabs button{font:inherit;font-size:16px;font-weight:600;padding:10px 18px;border:1px solid #d7e0ee;border-radius:9px;background:#fff;color:#243b60;cursor:pointer}
+#page-bc-don .bcd-tabs button[aria-selected=true]{background:#1b2a4e;border-color:#1b2a4e;color:#fff}
+#page-bc-don .bcd-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:6px 0 18px}
+#page-bc-don .bcd-kpi{background:linear-gradient(135deg,#1b2a4e,#2b4a8f);color:#fff;border-radius:12px;padding:18px 20px;min-width:0;container-type:inline-size}
+#page-bc-don .bcd-kpi span{display:block;font-size:15px;color:#dbe4f3;line-height:1.5}
+#page-bc-don .bcd-kpi strong{display:block;font-size:clamp(18px,11.5cqw,28px);line-height:1.4;font-variant-numeric:tabular-nums;white-space:nowrap}
+#page-bc-don h3.bcd-h{font-size:19px;color:#17345d;margin:26px 0 4px}
+#page-bc-don .bcd-t{width:100%;table-layout:fixed;border-collapse:collapse;font-size:17px;background:#fff;border:1px solid #dde4ed}
+#page-bc-don .bcd-t th{background:#edf2f8;color:#243b60;font-size:15px;font-weight:700;padding:16px 14px;text-align:left;border-bottom:2px solid #d7e0ee;overflow-wrap:break-word;vertical-align:middle}
+#page-bc-don .bcd-t td{padding:16px 12px;line-height:1.5;border-bottom:1px solid #e2e8f0;color:#162b49;overflow-wrap:anywhere;vertical-align:middle}
+#page-bc-don .bcd-t th+th,#page-bc-don .bcd-t td+td{border-left:1px solid #e2e8f0}
+#page-bc-don .bcd-t th,#page-bc-don .bcd-t td{white-space:normal}
+#page-bc-don .bcd-t td>*{min-width:0}
+#page-bc-don .bcd-t th,#page-bc-don .bcd-t td{padding-left:10px;padding-right:10px}
+#page-bc-don .bcd-t .n{text-align:center;font-variant-numeric:tabular-nums}
+#page-bc-don .bcd-t tbody tr:nth-child(even){background:#f7f9fc}
+#page-bc-don .bcd-t tr.sum td{font-weight:700;background:#edf2f8}
+#page-bc-don .bcd-neg{color:#b42318}
+#page-bc-don .bcd-sub{display:block;font-size:14px;color:#5b6d85}
+#page-bc-don .bcd-tools{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
+#page-bc-don .bcd-tools>*{flex:0 1 300px}
+#page-bc-don .bcd-lock{max-width:420px;padding:20px;border:1px solid #d7e0ee;border-radius:10px}
+#page-bc-don .bcd-lock .bcd-btn{margin-top:12px}
+@media(max-width:1250px){#page-bc-don .bcd-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:900px){#page-bc-don .bcd-t,#page-bc-don .bcd-t tbody,#page-bc-don .bcd-t tr{display:block;width:100%;box-sizing:border-box}#page-bc-don .bcd-t thead,#page-bc-don .bcd-t colgroup{display:none}
+ #page-bc-don .bcd-t tr{padding:8px 12px;border-bottom:2px solid #d7e0ee}#page-bc-don .bcd-t td,#page-bc-don .bcd-t td.n{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:12px;padding:8px 0;text-align:left;border:0}#page-bc-don .bcd-t td+td{border-left:0}
+ #page-bc-don .bcd-t td::before{content:attr(data-l);font-size:15px;font-weight:600;color:#5b6d85}}
+@media(max-width:560px){#page-bc-don .bcd-kpis{grid-template-columns:1fr}#page-bc-don .bcd-bar label{flex:1 1 100%}}
+</style>
+<script>
+/* Báo Cáo Theo Đơn: phần tính toán thuần (không đụng giao diện, không gọi mạng) để kiểm thử được bằng Node. */
+const DonLai=(function(){
+ const norm=s=>String(s??'').normalize('NFC').replace(/\s+/g,' ').trim();
+ const low=s=>norm(s).toLowerCase();
+ // Giá vốn trong SKU Tổng: số, hoặc chữ dạng số ("11025", "11.025"). Trống, #N/A, 0, số âm = chưa có giá.
+ function cost(v){if(typeof v==='number')return v>0?v:null;let s=norm(v).replace(/[đ₫\s]/gi,'');if(/^\d{1,3}([.,]\d{3})+$/.test(s))s=s.replace(/[.,]/g,'');return /^\d+(\.\d+)?$/.test(s)&&Number(s)>0?Number(s):null;}
+ const shopKey=s=>low(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
+ function catalog(skuRows,mapRows){
+  const sku=new Map(),dup=new Map();
+  for(const r of skuRows){const id=low(r[0]);if(!id)continue;const c=cost(r[11]),old=sku.get(id);
+   if(!old){sku.set(id,{id:norm(r[0]),name:norm(r[5]),nganh:norm(r[6]),ncc:norm(r[1]),cost:c});continue;}
+   if(old.cost==null)old.cost=c;else if(c!=null&&Math.abs(c-old.cost)>1)dup.set(id,[...(dup.get(id)||[old.cost]),c]);}
+  const groups=new Map();
+  for(const r of mapRows){if(low(r[1])&&low(r[1])!=='shopee')continue;const link=norm(r[8]);if(!link)continue;const k=[shopKey(r[2]),norm(r[4]),norm(r[5])].join('|');
+   let g=groups.get(k);if(!g)groups.set(k,g={shop:shopKey(r[2]),name:low(r[3]),vari:low(r[6]),sku:low(r[7]),parts:[]});
+   const q=Number(r[9]);g.parts.push([link,q>0?q:1]);}
+  const bySku=new Map(),byName=new Map(),anySku=new Map(),push=(m,k,g)=>m.has(k)?m.get(k).push(g):m.set(k,[g]);
+  for(const g of groups.values()){
+   const sum=new Map();for(const [l,q]of g.parts){const k=low(l),o=sum.get(k);if(o)o[1]+=q;else sum.set(k,[l,q]);}g.parts=[...sum.values()];
+   g.sig=g.parts.map(p=>low(p[0])+'*'+p[1]).sort().join('+');
+   if(g.sku){push(bySku,g.shop+'|'+g.sku,g);push(anySku,g.sku,g);}push(byName,g.shop+'|'+g.name,g);}
+  return{sku,dup,bySku,byName,anySku};
+ }
+ const one=list=>list&&list.length&&new Set(list.map(g=>g.sig)).size===1?list[0].parts:null;
+ // Một dòng hàng trong đơn → các mã Salework cấu thành. Không chắc thì trả lý do, không đoán.
+ function resolve(cat,shop,line,name){
+  const s=shopKey(shop),v=low(line[3]),n=low(name),code=low(line[0])||low(line[1]);
+  if(!low(line[0])&&v){const p=one((cat.byName.get(s+'|'+n)||[]).filter(g=>g.vari===v));if(p)return{parts:p};} // đơn chỉ có SKU cha: xét đúng phân loại trước để không mất hệ số combo
+  if(code){
+   const list=cat.bySku.get(s+'|'+code);
+   if(list){const byN=list.filter(g=>g.name===n),byV=byN.filter(g=>g.vari===v);const p=one(byV)||one(byN)||one(list);return p?{parts:p}:{why:'Mã Shopee gắn nhiều hàng khác nhau trong MAP SW'};}
+   if(cat.sku.has(code))return{parts:[[cat.sku.get(code).id,1]]};
+   const p=one(cat.anySku.get(code));if(p)return{parts:p};
+  }
+  const list=cat.byName.get(s+'|'+n);
+  if(list){const byV=list.filter(g=>g.vari===v),p=one(byV)||(byV.length?null:v?null:one(list));if(p)return{parts:p};}
+  return{why:code?'Không có trong MAP SW và SKU Tổng':'Đơn không có mã SKU, tra theo tên chưa ra'};
+ }
+ function unitCost(cat,parts){let c=0;const miss=[];for(const [l,q]of parts){const x=cat.sku.get(low(l));if(!x||x.cost==null)miss.push(l);else c+=x.cost*q;}return miss.length?{miss}:{c};}
+
+ // ── Tiền về ví ──
+ const ORDER=/(?:^|[^0-9A-Z])(\d{6}[0-9A-Z]{8})(?![0-9A-Z])/;
+ const codeOf=r=>{const a=norm(r[3]);if(a)return a;const m=ORDER.exec(String(r[2]??''));return m?m[1]:'';};
+ // rows: các dòng của tab "Giao dịch số dư" (không kể tiêu đề) → dạng gọn [mã giao dịch, mã đơn, số tiền, loại, ngày]
+ function walletRows(rows){const out=[];for(const r of rows){const a=Number(r[5]);if(!norm(r[8])||!isFinite(a)||r[5]===''||r[5]==null)continue;if(norm(r[6])&&!/thành công/i.test(r[6]))continue;out.push([norm(r[8]),codeOf(r),a,norm(r[1]),norm(r[0]).slice(0,10)]);}return out;}
+ const INC=['paid','price','refund','shipBuyer','shipReal','shipSub','shipReturn','piship','shipFail','shopeeSub','vShop','vCo','xuShop','xuCo','fFix','fServ','fPay','fAff','fPi','fAds','vat','tncn','inst1','inst2','trade']; // cột 12..36 của tab Doanh thu
+ function incomeRows(rows){const out={};for(const r of rows){if(norm(r[1])!=='Order')continue;const c=norm(r[2]);if(!c)continue;const v=INC.map((_,i)=>Number(r[12+i])||0),o=out[c];out[c]=o?o.map((x,i)=>x+v[i]):v;}return out;}
+ // files: [{to:'YYYY-MM-DD', w:[...], inc:{...}}]. Các kỳ kế toán gối nhau: ví bỏ trùng theo mã giao dịch, thu nhập lấy kỳ mới nhất có đơn đó.
+ function money(files){
+  const seen=new Set(),wallet=new Map(),inc=new Map(),other=[];
+  for(const f of [...files].sort((a,b)=>a.to<b.to?1:-1)){
+   for(const t of f.w){if(seen.has(t[0]))continue;seen.add(t[0]);if(/^rút tiền/i.test(t[3]))continue;
+    if(!t[1]){other.push(t);continue;}const o=wallet.get(t[1])||{sum:0,main:0,adj:0,ship:0,comp:0,in:0};o.sum+=t[2];
+    if(/^doanh thu/i.test(t[3])){o.main+=t[2];o.in=1;}else if(/^FSF/i.test(t[3]))o.ship+=t[2];else if(/COMPENSATE/i.test(t[3])){o.comp+=t[2];o.in=1;}else o.adj+=t[2];wallet.set(t[1],o);}
+   for(const c in f.inc)if(!inc.has(c))inc.set(c,f.inc[c]);
+  }
+  return{wallet,inc,other};
+ }
+
+ function reason(x){let s=norm(x);if(!s)return'Không ghi lý do';s=s.replace(/\s*l[íý] do là\s*:?\s*/i,': ').replace(/^Tự động hủy bởi hệ thống Shopee/i,'Shopee tự hủy').replace(/^Hủy bởi người mua/i,'Khách hủy').replace(/^Hủy bởi người bán/i,'Shop hủy').replace(/\s+:/,':').replace(/[:.\s]+$/,'');
+  return s.replace('Need to change delivery address','Muốn thay đổi địa chỉ giao hàng').replace('Lí do khác','Lý do khác');}
+
+ // ── Một shop, một tháng ──
+ const blank=()=>({orders:0,done:0,cancel:0,open:0,units:0,rev:0,cancelVal:0,retOrders:0,retUnits:0,retVal:0,
+  paidN:0,wallet:0,walletRet:0,cost:0,cancelNet:0,cancelN:0,lostCost:0,adsBack:0,unpaidN:0,unpaidVal:0,noCostN:0,noCostWallet:0,noCostVal:0,lossN:0,lossSum:0});
+ function add(a,b){for(const k in b)a[k]=(a[k]||0)+b[k];return a;}
+ function analyze(d,cat,mon){
+  const S=blank(),prod=new Map(),reasons=new Map(),fees=INC.map(()=>0),missing=new Map(),unpaid=[],loss=[];let feeN=0;
+  const P=(l)=>{const nm=d.names[l[2]]||'',code=norm(l[0])||norm(l[1]),k=(code?low(code):low(nm)+'|'+low(l[3]));let p=prod.get(k);if(!p)prod.set(k,p={code,name:nm,vari:norm(l[3]),sl:0,rev:0,huy:0,tra:0,lsl:0,wallet:0,cost:0});return p;};
+  for(const o of d.orders){
+   const st=norm(o[2]),lines=o[11],w=mon&&mon.wallet.get(o[0]),val=lines.reduce((s,l)=>s+l[6]*l[4],0),net=val-o[5]-o[6];
+   S.orders++;
+   if(st==='Đã hủy'){S.cancel++;S.cancelVal+=net;const r=reason(o[3]),q=reasons.get(r)||{n:0,val:0};q.n++;q.val+=net;reasons.set(r,q);lines.forEach(l=>P(l).huy+=l[4]);}
+   else if(st==='Hoàn thành'){S.done++;S.rev+=net;let ru=0;lines.forEach(l=>{const p=P(l);p.sl+=l[4];p.tra+=l[5];p.rev+=l[6]*l[4]-(val?net<val?(val-net)*l[6]*l[4]/val:0:0);S.units+=l[4];ru+=l[5];S.retVal+=l[5]*l[6];});if(ru||lines.some(l=>/chấp thuận/i.test(l[9]))){S.retOrders++;S.retUnits+=ru;}}
+   else S.open++;
+   if(!mon||!cat)continue;
+   const inc=mon.inc.get(o[0]);if(inc&&st==='Hoàn thành'){feeN++;inc.forEach((x,i)=>fees[i]+=x);}
+   if(st==='Đã hủy'&&!(w&&w.comp)){if(w){S.cancelN++;S.cancelNet+=w.sum;}continue;}
+   if(st!=='Hoàn thành'&&st!=='Đã hủy')continue;
+   const lost=st==='Đã hủy';                                   // đơn hủy nhưng được đền do mất hàng: hàng đã mất, tính cả giá vốn
+   if(!w||!w.in){S.unpaidN++;S.unpaidVal+=net;unpaid.push([o[0],o[1],o[4],net,w?w.sum:0]);continue;} // chưa có dòng Doanh thu (chỉ có điều chỉnh, phí ship): tiền chính nằm ở kỳ khác, chưa kết luận lãi lỗ
+   let c=0,bad=false;const lc=lines.map(l=>{const q=lost?l[4]:Math.max(0,l[4]-l[5]);if(!q)return 0;const r=resolve(cat,d.shop,l,d.names[l[2]]||''),u=r.parts?unitCost(cat,r.parts):null;
+    if(u&&u.c!=null){c+=u.c*q;return u.c*q;}
+    bad=true;const code=norm(l[0])||norm(l[1]),k=low(code)||low(d.names[l[2]])+'|'+low(l[3]),m=missing.get(k)||{code,name:d.names[l[2]]||'',vari:norm(l[3]),why:u?'Chưa có giá vốn trong SKU Tổng: '+u.miss.join(', '):r.why,sl:0,val:0,orders:new Set()};m.sl+=q;m.val+=q*l[6];m.orders.add(o[0]);missing.set(k,m);return 0;});
+   const back=inc?Math.abs(inc[19]):0,cash=w.sum+back;             // quảng cáo tự nạp trừ thẳng vào tiền đơn: cộng lại để không trừ ads 2 lần
+   if(bad){S.noCostN++;S.noCostWallet+=cash;S.noCostVal+=net;continue;}
+   if(lost){S.cancelN++;S.cancelNet+=cash;S.lostCost+=c;continue;}
+   S.paidN++;S.wallet+=cash;S.adsBack+=back;S.cost+=c;const g=cash-c;if(lines.some(l=>l[5]))S.walletRet+=cash;
+   if(g<0){S.lossN++;S.lossSum+=g;loss.push([o[0],o[1],net,cash,c,g,lines.map(l=>(norm(l[0])||norm(l[1])||d.names[l[2]])+' x'+(l[4]-l[5])).join(', ')]);}
+   const base=lines.map(l=>l[6]*Math.max(0,l[4]-l[5])),tb=base.reduce((a,b)=>a+b,0),b2=tb?base:lines.map(l=>l[6]*l[4]),t2=tb||b2.reduce((a,b)=>a+b,0);
+   lines.forEach((l,i)=>{const p=P(l),sh=t2?b2[i]/t2:1/lines.length;p.lsl+=Math.max(0,l[4]-l[5]);p.wallet+=cash*sh;p.cost+=lc[i];});
+  }
+  loss.sort((a,b)=>a[5]-b[5]);
+  return{shop:d.shop,shopId:d.shopId,month:d.month,S,prod,reasons,fees,feeN,missing,unpaid,loss};
+ }
+ // Lãi trước ads của các đơn đã đủ tiền về và giá vốn, gồm cả tiền mất ở đơn hủy / giao thất bại
+ const gross=S=>S.wallet-S.cost+S.cancelNet-S.lostCost;
+ // Kỳ kế toán "Kỳ 01-11 đến 22-12-2026", "Kỳ 15-12-2025 đến 20-01-2026"
+ function period(name){const m=/^Kỳ (\d{2})-(\d{2})(?:-(\d{4}))? đến (\d{2})-(\d{2})-(\d{4})$/.exec(norm(name));if(!m)return null;return{from:(m[3]||m[6])+'-'+m[2]+'-'+m[1],to:m[6]+'-'+m[5]+'-'+m[4]};}
+ return{norm,low,cost,shopKey,catalog,resolve,unitCost,walletRows,incomeRows,money,analyze,add,blank,gross,period,INC,codeOf,reason};
+})();
+
+const BaoCaoDon=(()=>{
+ const ROOT='1XaajZ12wsnXJSJ1xOLe7eIENeb0rDACz',KT_ROOT='19JxC7Bv8CUk5-cp1LmKDczoZ5uBQvSR1',SKU_ID='1HyHUk8zI3ZnjaR8SZefTls6jKI0m08e8NQk0aST1Bz8',SW_ID='1-nTNpl2AWPctty54ne5NgmnMhOC1TerST5YIyeDBeYQ';
+ // [shopId, tên, khóa shop trong dữ liệu ADS]
+ const SHOP=[['1624586997','2H Home Living','2hhome'],['1330480487','Hoạ Cụ 2H','hoacu'],['1289235612','Nhà Sách 2HBooks','2hbooks2'],['1096078460','2H Books','2hbooks'],['1092895286','2H Books Store','2hhcm'],['371873832','Huy Hoàng Bookstore','huyhoanh']];
+ const TABS=[['tong','Doanh thu và đơn'],['sp','Sản phẩm bán'],['huy','Hủy và trả hàng'],['phi','Phí sàn'],['lai','Lãi thực']];
+ const $=id=>document.getElementById(id),L=DonLai;
+ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const num=n=>Math.round(Number(n)||0).toLocaleString('vi-VN'),vnd=n=>num(n)+' đ',money=n=>n<0?'<span class="bcd-neg">'+vnd(n)+'</span>':vnd(n);
+ const pct=(a,b)=>b?(a/b*100).toLocaleString('vi-VN',{maximumFractionDigits:1})+'%':'—';
+ const mon=k=>'Tháng '+Number(k.slice(5))+'/'+k.slice(0,4),lastDay=k=>new Date(Number(k.slice(0,4)),Number(k.slice(5)),0).getDate();
+ const ymAdd=(k,n)=>{const d=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5))-1+n,1));return d.toISOString().slice(0,7);};
+ const range=(a,b)=>{const o=[];for(let k=a;k<=b&&o.length<120;k=ymAdd(k,1))o.push(k);return o;};
+ const authed=()=>{try{return sessionStorage.getItem('ketoan_authed')==='1';}catch{return false;}};
+ let stale={cat:true,kq:true},token='',index=null,tab='tong',res=null,cat=null,kq=null,busy=false,seq=0,q='',sort='lai',limit=30;
+
+ // ── Bộ nhớ trên máy: file đơn và file kế toán đã đọc thì lần sau không tải lại (khóa theo đúng phiên bản file) ──
+ let dbp=null;
+ const db=()=>dbp||(dbp=new Promise(ok=>{try{const r=indexedDB.open('h2_bao_cao_don',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>ok(null);}catch{ok(null);}}));
+ async function kv(mode,fn){const d=await db();if(!d)return null;return new Promise(ok=>{try{const t=d.transaction('kv',mode),r=fn(t.objectStore('kv'));t.oncomplete=()=>ok(r?r.result:null);t.onerror=t.onabort=()=>ok(null);}catch{ok(null);}});}
+ const cget=k=>kv('readonly',s=>s.get(k)),cset=(k,v)=>kv('readwrite',s=>s.put(v,k));
+
+ // ── Google ──
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ function status(s,err){const e=$('bcd-status');e.textContent=s;e.classList.toggle('err',!!err);}
+ // Dùng XMLHttpRequest vì window.fetch của dashboard bị chuyển qua dịch vụ đọc chung (ai có link cũng gọi được). Dữ liệu đơn và lãi phải đọc bằng chính tài khoản Google đang đăng nhập.
+ const get=url=>new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('GET',url);x.setRequestHeader('Authorization','Bearer '+token);x.timeout=180000;x.onload=()=>ok({status:x.status,text:x.responseText});x.onerror=()=>no(Error('Mất kết nối tới Google. Kiểm tra mạng rồi thử lại.'));x.ontimeout=()=>no(Error('Google phản hồi quá lâu. Thử lại sau ít phút.'));x.send();});
+ async function api(url,raw){
+  for(let i=0;;i++){
+   const r=await get(url);
+   if(r.status>=200&&r.status<300)return raw?r.text:JSON.parse(r.text);
+   if(r.status===401){token='';throw Error('Phiên Google đã hết hạn. Bấm Kết nối Google Drive để đăng nhập lại.');}
+   const body=r.text;
+   if((r.status===429||r.status>=500||(r.status===403&&/rateLimit|quota/i.test(body)))&&i<6){status('Google đang giới hạn lượt đọc, tự chờ rồi đọc tiếp…');await sleep(Math.min(30000,4000*(i+1)));continue;}
+   if(r.status===400)throw Error('Google không đọc được phạm vi dữ liệu yêu cầu. Cấu trúc file nguồn có thể đã đổi.');
+   if(r.status===403||r.status===404)throw Error('Tài khoản Google này không có quyền đọc dữ liệu báo cáo (mã '+r.status+').');
+   throw Error('Google trả lỗi '+r.status+'. Thử lại sau ít phút.');
+  }
+ }
+ async function list(parent,extra){let out=[],page='';do{const d=await api('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent("'"+parent+"' in parents and trashed=false"+(extra||''))+'&fields=nextPageToken,files(id,name,modifiedTime)&pageSize=200'+(page?'&pageToken='+encodeURIComponent(page):''));out=out.concat(d.files||[]);page=d.nextPageToken||'';}while(page);return out;}
+ const values=async(id,ranges)=>(await api('https://sheets.googleapis.com/v4/spreadsheets/'+id+'/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING&'+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&'))).valueRanges.map(v=>v.values||[]);
+ const head=(row,want,what)=>{for(const i in want)if(L.low(row?.[i])!==L.low(want[i]))throw Error(what+': cột "'+want[i]+'" không còn đúng chỗ, dừng để tránh tính sai.');};
+
+ // ── Nguồn dữ liệu ──
+ async function loadIndex(){
+  const f=(await list(ROOT," and name='_muc-luc.json'"))[0];
+  if(!f){index={shops:{}};return;}
+  index=JSON.parse(await api('https://www.googleapis.com/drive/v3/files/'+f.id+'?alt=media',true));
+ }
+ async function orders(id,ym){
+  const m=index.shops[id]?.[ym];if(!m||!m.jsonId)return null;
+  const k='don|'+m.jsonId;let d=await cget(k);
+  if(!d){d=JSON.parse(await api('https://www.googleapis.com/drive/v3/files/'+m.jsonId+'?alt=media',true));if(d.v!==1||String(d.shopId)!==id||d.month!==ym||d.orders.length!==m.orders)throw Error('File đơn '+ym+' của '+id+' không khớp mục lục. Tải lại tháng này bằng tiện ích.');await cset(k,d);}
+  return d;
+ }
+ async function loadCatalog(){
+  if(cat&&!stale.cat)return;status('Đang đọc giá vốn từ SKU Tổng…');
+  const [s,m]=await values(SKU_ID,["'SKU'!A1:L","'MAP SW'!A1:J"]);
+  head(s[0],{0:'Mã SKU',5:'Tên hàng hóa',6:'Ngành Hàng'},'SKU Tổng, tab SKU');if(!/giá vốn/i.test(String(s[0][11])))throw Error('SKU Tổng, tab SKU: cột L không còn là giá vốn, dừng để tránh tính sai.');
+  if(!/salework/i.test(String(m[0][8]))||!/số lượng/i.test(String(m[0][9])))throw Error('SKU Tổng, tab MAP SW: cột I, J đã đổi, dừng để tránh tính sai.');
+  cat=L.catalog(s.slice(1),m.slice(1));stale.cat=false;
+ }
+ async function loadKq(){
+  if(kq&&!stale.kq)return;const out={};
+  const [v]=await values(SW_ID,["'KQKD'!A1:Z"]),h=(v[0]||[]).map(x=>L.low(x)),a=h.indexOf('tháng'),b=h.indexOf('quảng cáo'),c=h.indexOf('quảng cáo (chưa vat)');
+  if(a<0||b<0||c<0)throw Error('Tab KQKD đã đổi cột quảng cáo, dừng để tránh tính sai.');
+  for(const r of v.slice(1)){const k=String(r[a]||'').slice(0,7),all=Number(r[b])||0,ex=Number(r[c])||0;if(/^\d{4}-\d{2}$/.test(k))out[k]={all,vat:ex>0?all/ex:1.08};}
+  kq=out;stale.kq=false;
+ }
+ async function ktFile(f){
+  const k='kt|'+f.id,old=await cget(k);if(old&&old.mt===f.modifiedTime&&old.v===1)return old;
+  const meta=await api('https://sheets.googleapis.com/v4/spreadsheets/'+f.id+'?fields=sheets(properties(title,gridProperties(rowCount)))'),tabs=meta.sheets.map(s=>s.properties),rg=t=>"'"+t.replace(/'/g,"''")+"'!";
+  const w=tabs.find(t=>t.title==='Giao dịch số dư'),inc=tabs.filter(t=>/^(XI · )?(Doanh thu|Income)(\s*-\s*\d+)?$/i.test(t.title));
+  if(!w||!inc.length)throw Error('File kế toán "'+f.name+'" chưa tải xong (thiếu tab doanh thu hoặc giao dịch số dư).');
+  const [wv]=await values(f.id,[rg(w.title)+'A1:I']);head(wv[0],{1:'Loại giao dịch',2:'Chi tiết',3:'Mã đơn hàng',5:'Số tiền (VND)',8:'Mã giao dịch API'},f.name);
+  const out={v:1,mt:f.modifiedTime,to:f.to,from:f.from,w:L.walletRows(wv.slice(1)),inc:{}},all=[];
+  for(const t of inc){const [a,b]=await values(f.id,[rg(t.title)+'A3:C',rg(t.title)+'M3:AK']);if(!a.length)continue;
+   head(a[0],{1:'Đơn hàng / Sản phẩm',2:'Mã đơn hàng'},f.name);head(b[0],{0:'Tổng tiền đã thanh toán',14:'Phí cố định',15:'Phí Dịch Vụ',16:'Phí xử lý giao dịch',20:'Thuế GTGT'},f.name);if(!/nạp tiền tự động/i.test(String(b[0][19])))throw Error(f.name+': cột phí nạp tiền tự động đã đổi, dừng để tránh tính sai.');
+   all.push(...a.slice(1).map((r,i)=>{const x=[r[0],r[1],r[2]];(b[i+1]||[]).forEach((v,j)=>x[12+j]=v);return x;}));}
+  out.inc=L.incomeRows(all);
+  await cset(k,out);return out;
+ }
+ let periods=null;
+ async function ktFiles(from,to){ // file kế toán có thể chứa tiền của đơn đặt trong các tháng này (tiền về sau ngày đặt tới vài tuần)
+  if(!periods)periods=(await list(KT_ROOT," and mimeType='application/vnd.google-apps.folder'")).map(p=>({...p,...L.period(p.name)})).filter(p=>p.from);
+  const lim=ymAdd(to,4)+'-01',out=[];
+  for(const p of periods.filter(p=>p.to>=from+'-01'&&p.from<lim)){p.files=p.files||(await list(p.id," and mimeType='application/vnd.google-apps.spreadsheet'"));
+   for(const f of p.files){const s=SHOP.find(s=>f.name.normalize('NFC').startsWith(s[1].normalize('NFC')+' — '));if(s)out.push({...f,shopId:s[0],from:p.from,to:p.to});}}
+  return out;
+ }
+ // Các ngày trong tháng (tính cả 20 ngày sau tháng) đã có file kế toán hay chưa
+ function covered(fs,ym){const has=d=>fs.some(f=>f.from<=d&&f.to>=d);let miss=0;for(let i=1;i<=lastDay(ym);i++)if(!has(ym+'-'+String(i).padStart(2,'0')))miss++;let tail=0;for(let i=1;i<=20;i++)if(!has(ymAdd(ym,1)+'-'+String(i).padStart(2,'0')))tail++;return miss?miss===lastDay(ym)?'none':'part':tail?'tail':'full';}
+
+ // Chi phí ads theo shop từ dữ liệu ADS của dashboard (chưa VAT → nhân VAT của tháng đó trong KQKD)
+ function adsShop(key,ym){
+  try{const rows=AdsGrowth.csvRecords(G.shops),h=AdsGrowth.history(rows,key)[ym];if(!h)return null;const days=new Set();
+   for(const r of rows)if(r.level==='shop'&&r.shop===key&&r.date.slice(0,7)===ym)for(let d=r.date;d<=(r.to||r.date);){days.add(d);const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+1);d=x.toISOString().slice(0,10);}
+   return{v:h.cost*((kq[ym]&&kq[ym].vat)||1.08),gap:lastDay(ym)-days.size};}catch(e){console.warn('Ads theo shop',e);return null;}
+ }
+ // Trả tổng ads của các shop đang xem trong 1 tháng + phần từng shop. Đủ 6 shop thì tổng lấy theo KQKD (Salework).
+ function ads(ym,ids){
+  const by={},gaps=[];let sum=0,no=0;for(const id of ids){const s=SHOP.find(x=>x[0]===id),a=adsShop(s[2],ym);if(a){by[id]=a.v;sum+=a.v;if(a.gap>0)gaps.push(s[1]+' thiếu '+a.gap+' ngày');}else{gaps.push(s[1]+' chưa có số ads');no++;}}
+  const k=ids.length===SHOP.length&&kq[ym];
+  return k&&k.all>0?{total:k.all,by,rest:k.all-sum,gaps,no:0,src:'kq'}:{total:sum,by,rest:0,gaps,no,src:'csv'};
+ }
+
+ // ── Chạy ──
+ const sel=()=>({from:$('bcd-from').value,to:$('bcd-to').value,shop:$('bcd-shop').value});
+ async function run(){
+  if(busy)return;if(!token)return status('Bấm Kết nối Google Drive để đọc dữ liệu phần này.',true);const me=++seq;busy=true;buttons();
+  try{
+   const s=sel(),ids=s.shop==='all'?SHOP.map(x=>x[0]):[s.shop],months=range(s.from,s.to),out=[],skip=[],empty=[],bad=[];let full=authed(),err='',files=[],n=0;
+   // Phần lãi lỗi nguồn thì báo riêng, các tab doanh thu, sản phẩm, hủy vẫn xem được
+   if(full)try{await loadCatalog();await loadKq();files=await ktFiles(s.from,s.to);}catch(e){if(!token)throw e;full=false;err=e.message;}
+   const total=ids.length*months.length;
+   for(const id of ids){
+    const name=SHOP.find(x=>x[0]===id)[1],mine=[],fl=[];
+    if(full)for(const f of files.filter(f=>f.shopId===id)){status('Đang đọc tiền về ví: '+f.name+'…');try{mine.push(await ktFile(f));fl.push(f);}catch(e){if(!token)throw e;bad.push(f.name+': '+e.message);}}
+    const m=full?L.money(mine):null;
+    for(const ym of months){
+     n++;const ix=index.shops[id]?.[ym];if(!ix){skip.push([name,ym]);continue;}if(!ix.orders){empty.push([name,ym]);continue;}
+     status('Đang đọc đơn '+name+', '+mon(ym).toLowerCase()+' ('+n+'/'+total+')…');
+     const d=await orders(id,ym);if(!d){skip.push([name,ym]);continue;}
+     const cover=full?covered(fl,ym):'',a=L.analyze(d,full?cat:null,cover==='none'?null:m);a.cover=cover;a.open=ix.open;a.at=ix.at;out.push(a);await sleep(0);
+    }
+   }
+   if(me!==seq)return;
+   res={list:out,skip,empty,ids,months,full,err,bad,sel:s};limit=30;
+   status(out.length?'Đã đọc '+out.length+' file tháng, '+num(out.reduce((a,x)=>a+x.S.orders,0))+' đơn, lúc '+new Date().toLocaleTimeString('vi-VN')+'.':'Chưa có đơn nào trong phần đã chọn. Dùng tiện ích Chrome, mục Tải Đơn Theo Tháng, để tải về trước.');
+   draw();
+  }catch(e){if(me===seq)status(e.message,true);console.warn(e);}
+  finally{busy=false;buttons();}
+ }
+ function buttons(){const b=$('bcd-load');b.disabled=busy;b.textContent=!token?'Kết nối Google Drive':busy?'Đang đọc…':'Xem báo cáo';$('bcd-xlsx').disabled=busy||!res||!res.list.length;}
+ function connect(){
+  if(typeof google==='undefined'||!google.accounts?.oauth2)return status('Thư viện Google chưa sẵn sàng, tải lại trang rồi thử lại.',true);
+  google.accounts.oauth2.initTokenClient({client_id:getDriveClientId(),scope:'https://www.googleapis.com/auth/drive.readonly',callback:async r=>{if(r.error)return status('Không kết nối được Google: '+r.error,true);token=r.access_token;await start();},error_callback:e=>status('Chưa đăng nhập Google: '+(e?.type||''),true)}).requestAccessToken({prompt:''});
+ }
+ async function start(){
+  try{status('Đang đọc danh sách tháng đã tải…');buttons();periods=null;stale={cat:true,kq:true};await loadIndex();
+   const last=Object.values(index.shops).flatMap(m=>Object.keys(m).filter(k=>m[k].orders)).sort().pop();if(last&&!start.done){start.done=1;fill(last);}
+   await run();}catch(e){status(e.message,true);buttons();}
+ }
+ function fill(def){const now=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).slice(0,7),ms=range('2025-01',ymAdd(now,-1)).reverse(),h=ms.map(k=>'<option value="'+k+'">'+mon(k)+'</option>').join('');for(const id of['bcd-from','bcd-to']){$(id).innerHTML=h;$(id).value=ms.includes(def)?def:ms[0];}}
+
+ // ── Dựng bảng ──
+ // cols: [[tên cột, 'n' nếu là số, tỉ lệ rộng]]; rows: mảng ô HTML, phần tử cuối có thể là 'sum'
+ function table(cols,rows){
+  if(!rows.length)return'<p class="bcd-note">Không có dữ liệu.</p>';const w=cols.reduce((s,c)=>s+(c[2]||1),0);
+  return'<table class="bcd-t"><colgroup>'+cols.map(c=>'<col style="width:'+((c[2]||1)/w*100).toFixed(2)+'%">').join('')+'</colgroup><thead><tr>'+cols.map(c=>'<th class="'+(c[1]||'')+'">'+esc(c[0])+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr'+(r.sum?' class="sum"':'')+'>'+r.map((x,i)=>'<td class="'+(cols[i][1]||'')+'" data-l="'+esc(cols[i][0])+'">'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+ }
+ const sumRow=r=>{r.sum=1;return r;},h3=(t,n)=>'<h3 class="bcd-h">'+esc(t)+'</h3>'+(n?'<p class="bcd-note">'+esc(n)+'</p>':''),kpis=a=>'<div class="bcd-kpis">'+a.map(k=>'<div class="bcd-kpi"><span>'+esc(k[0])+'</span><strong>'+k[1]+'</strong><span>'+esc(k[2]||'')+'</span></div>').join('')+'</div>';
+ const total=l=>l.reduce((s,a)=>L.add(s,a.S),L.blank());
+ const byShop=()=>res.ids.map(id=>({id,name:SHOP.find(s=>s[0]===id)[1],list:res.list.filter(a=>a.shopId===id)})).filter(x=>x.list.length);
+ const byMonth=()=>res.months.map(m=>({id:m,name:mon(m),list:res.list.filter(a=>a.month===m)})).filter(x=>x.list.length);
+ function products(){const o=new Map();for(const a of res.list)for(const [k,p]of a.prod){const x=o.get(k);if(!x)o.set(k,{...p});else for(const f of['sl','rev','huy','tra','lsl','wallet','cost'])x[f]+=p[f];}return[...o.values()];}
+ const spCell=p=>esc(p.name)+(p.vari?'<span class="bcd-sub">'+esc(p.vari)+'</span>':'');
+ const found=l=>{const k=L.shopKey(q);return k?l.filter(p=>L.shopKey(p.code+' '+p.name+' '+p.vari).includes(k)):l;};
+ const more=l=>l.length>limit?'<p><button type="button" class="bcd-btn" data-more="1">Xem thêm (còn '+num(l.length-limit)+')</button></p>':'';
+ const search='<div class="bcd-tools"><input type="search" id="bcd-q" placeholder="Tìm tên hoặc mã sản phẩm" aria-label="Tìm sản phẩm">';
+
+ function vTong(){
+  const S=total(res.list),cols=k=>[[k,'',1.4],['Đơn đặt','n'],['Hoàn thành','n'],['Hủy','n'],['Tỷ lệ hủy','n'],['Doanh thu','n',1.4],['Trung bình 1 đơn','n']],row=(n,s)=>[esc(n),num(s.orders),num(s.done),num(s.cancel),pct(s.cancel,s.orders),vnd(s.rev),s.done?vnd(s.rev/s.done):'—'];
+  return kpis([['Doanh thu đơn hoàn thành',vnd(S.rev),'Giá bán trừ voucher của shop'],['Đơn đặt',num(S.orders),S.open?num(S.open)+' đơn chưa xong':'Tất cả đã xong'],['Đơn hoàn thành',num(S.done),num(S.units)+' sản phẩm'],['Tỷ lệ hủy',pct(S.cancel,S.orders),num(S.cancel)+' đơn']])+
+   h3('Theo shop')+table(cols('Shop'),[...byShop().map(x=>row(x.name,total(x.list))),sumRow(row('Tổng',S))])+(res.months.length>1?h3('Theo tháng','Tính theo ngày khách đặt đơn.')+table(cols('Tháng'),byMonth().map(x=>row(x.name,total(x.list)))):'');
+ }
+ function vSp(){
+  const all=products().filter(p=>p.sl>0).sort((a,b)=>b.rev-a.rev),l=found(all),rev=all.reduce((s,p)=>s+p.rev,0);
+  return h3('Sản phẩm bán được',num(all.length)+' phân loại, xếp theo doanh thu đơn hoàn thành.')+search+'</div>'+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng bán','n'],['Doanh thu','n',1.2],['Tỷ trọng','n'],['Khách trả lại','n']],l.slice(0,limit).map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.sl),vnd(p.rev),pct(p.rev,rev),num(p.tra)]))+more(l);
+ }
+ function vHuy(){
+  const S=total(res.list),r=new Map();for(const a of res.list)for(const [k,v]of a.reasons){const x=r.get(k)||{n:0,val:0};x.n+=v.n;x.val+=v.val;r.set(k,x);}
+  const ps=products(),h=ps.filter(p=>p.huy>0).sort((a,b)=>b.huy-a.huy).slice(0,20),t=ps.filter(p=>p.tra>0).sort((a,b)=>b.tra-a.tra).slice(0,20);
+  return kpis([['Đơn hủy',num(S.cancel),pct(S.cancel,S.orders)+' số đơn đặt'],['Giá trị đơn hủy',vnd(S.cancelVal),'Tiền hàng khách đã đặt'],['Đơn trả hàng',num(S.retOrders),pct(S.retOrders,S.done)+' đơn hoàn thành'],['Giá trị hàng trả',vnd(S.retVal),num(S.retUnits)+' sản phẩm']])+
+   h3('Lý do hủy')+table([['Lý do','',3],['Số đơn','n'],['Tỷ trọng','n'],['Giá trị','n',1.3]],[...r].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>[esc(k),num(v.n),pct(v.n,S.cancel),vnd(v.val)]))+
+   h3('20 sản phẩm bị hủy nhiều nhất')+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng hủy','n'],['Số lượng bán','n'],['Hủy trên tổng đặt','n']],h.map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.huy),num(p.sl),pct(p.huy,p.huy+p.sl)]))+
+   h3('20 sản phẩm bị trả nhiều nhất')+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng trả','n'],['Số lượng bán','n'],['Tỷ lệ trả','n']],t.map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.tra),num(p.sl),pct(p.tra,p.sl)]));
+ }
+ const F=Object.fromEntries(L.INC.map((k,i)=>[k,i]));
+ function feeSum(l){const f=L.INC.map(()=>0);let n=0;for(const a of l){a.fees.forEach((x,i)=>f[i]+=x);n+=a.feeN;}const g=(...k)=>k.reduce((s,x)=>s+f[F[x]],0);
+  const o={n,price:g('price'),paid:g('paid'),rows:[['Phí cố định',g('fFix')],['Phí dịch vụ',g('fServ')],['Phí xử lý giao dịch',g('fPay')],['Hoa hồng tiếp thị liên kết',g('fAff')],['Phí PiShip',g('fPi','piship')],['Thuế GTGT và TNCN',g('vat','tncn')]]};
+  o.fee=o.rows.reduce((s,r)=>s+r[1],0);o.other=[['Voucher, xu shop chịu',g('vShop','vCo','xuShop','xuCo')],['Phí vận chuyển shop chịu',g('shipBuyer','shipReal','shipSub','shipReturn','shipFail')],['Hoàn tiền cho khách',g('refund')],['Shopee trợ giá cho shop',g('shopeeSub')],['Quảng cáo tự nạp từ tiền đơn',g('fAds')]];
+  o.rest=o.paid-o.price-o.fee-o.other.reduce((s,r)=>s+r[1],0);return o;}
+ const lack=()=>(res.bad.length?'<div class="bcd-warn">Bỏ qua file kế toán chưa đọc được: '+esc(res.bad.join('; '))+'</div>':'')+lackDays();
+ const lackDays=()=>{const n=res.list.filter(a=>a.cover==='none'),p=res.list.filter(a=>a.cover==='part'||a.cover==='tail'),t=l=>l.map(a=>a.shop+' '+Number(a.month.slice(5))+'/'+a.month.slice(0,4)).join(', ');
+  return(n.length?'<div class="bcd-warn">Chưa có file kế toán Shopee nên chưa tính được tiền về, không tính các tháng này vào lãi: '+esc(t(n))+'. Tải các kỳ này bằng tiện ích, mục Tải File Kế Toán.</div>':'')+(p.length?'<div class="bcd-warn">File kế toán chưa phủ hết ngày, tiền về có thể còn thiếu và lãi thực đang thấp hơn thật: '+esc(t(p))+'.</div>':'');};
+ function vPhi(){
+  if(res.list.every(a=>a.cover==='none'))return lack();
+  const o=feeSum(res.list),r=(n,v)=>[esc(n),money(v),pct(Math.abs(v),o.price)],rows=[['Tiền hàng theo giá bán',vnd(o.price),'100%'],...o.rows.map(x=>r(...x)),sumRow(r('Tổng phí sàn và thuế',o.fee)),...o.other.map(x=>r(...x))];
+  if(Math.abs(o.rest)>=1)rows.push(r('Khoản khác',o.rest));rows.push(sumRow(r('Shopee thanh toán cho đơn',o.paid)));
+  return lack()+kpis([['Tổng phí sàn và thuế',vnd(Math.abs(o.fee)),num(o.n)+' đơn hoàn thành đã đối soát'],['Tỷ lệ phí trên giá bán',pct(Math.abs(o.fee),o.price),''],['Phí trung bình 1 đơn',o.n?vnd(Math.abs(o.fee)/o.n):'—',''],['Shopee thanh toán',vnd(o.paid),pct(o.paid,o.price)+' giá bán']])+
+   h3('Tiền hàng đi đâu','Theo báo cáo doanh thu của Shopee, chỉ đơn hoàn thành.')+table([['Khoản','',2],['Số tiền','n',1.4],['So với giá bán','n']],rows)+
+   h3('Theo shop')+table([['Shop','',1.4],['Tiền hàng','n',1.3],['Phí sàn và thuế','n',1.3],['Tỷ lệ phí','n'],['Shopee thanh toán','n',1.3]],byShop().map(x=>{const f=feeSum(x.list);return[esc(x.name),vnd(f.price),money(f.fee),pct(Math.abs(f.fee),f.price),vnd(f.paid)];}));
+ }
+ // Tháng có thể trừ ads: chỉ khi mọi shop đang xem đều đã có đơn (hoặc 0 đơn) và có tiền về
+ function adsAll(){const o={total:0,no:0,noM:{},by:{},month:{},rest:0,gaps:[],late:[]};
+  for(const m of res.months){const ids=res.list.filter(a=>a.month===m&&a.cover!=='none').map(a=>a.shopId);if(!ids.length)continue;
+   const none=res.empty.filter(e=>e[1]===m).map(e=>SHOP.find(s=>s[1]===e[0])[0]),a=ads(m,ids.length+none.length===SHOP.length?SHOP.map(s=>s[0]):ids);
+   o.total+=a.total;o.no+=a.no;o.noM[m]=a.no;o.rest+=a.rest;o.month[m]=a.total;for(const k in a.by)o.by[k]=(o.by[k]||0)+a.by[k];if(a.gaps.length)o.gaps.push([m,a.gaps,a.src]);}
+  return o;}
+ function vLai(){
+  const S=total(res.list),A=adsAll(),g=L.gross(S),none=res.list.every(a=>a.cover==='none'),tam=res.list.some(a=>a.cover==='part'||a.cover==='tail')||A.gaps.some(x=>x[2]==='csv'),lai=g-A.total,hasLai=!A.no,noAds=A.gaps.filter(x=>x[2]==='csv'),kqGap=A.gaps.filter(x=>x[2]==='kq');
+  const miss=new Map();for(const a of res.list)for(const [k,m]of a.missing){const x=miss.get(k)||{...m,sl:0,val:0,n:0};x.sl+=m.sl;x.val+=m.val;x.n+=m.orders.size;miss.set(k,x);}
+  const ml=[...miss.values()].sort((a,b)=>b.val-a.val),un=res.list.flatMap(a=>a.unpaid.map(u=>[a.shop,...u])),loss=res.list.flatMap(a=>a.loss.map(u=>[a.shop,...u])).sort((a,b)=>a[6]-b[6]);
+  const step=[['Tiền Shopee trả về ví',money(S.wallet),num(S.paidN)+' đơn hoàn thành đã đủ tiền về và giá vốn'],['Giá vốn hàng bán',money(-S.cost),'Giá vốn hiện tại trong SKU Tổng, không tính hàng khách trả lại'],['Tiền mất ở đơn hủy, giao thất bại',money(S.cancelNet-S.lostCost),num(S.cancelN)+' đơn bị trừ phí ship hoặc thất lạc'],sumRow(['Lãi trước quảng cáo',money(g),pct(g,S.wallet)+' tiền về ví']),['Chi phí quảng cáo',money(-A.total),'Gồm VAT'],sumRow(hasLai?['Lãi thực'+(tam?' (tạm tính)':''),money(lai),pct(lai,S.wallet)+' tiền về ví']:['Lãi thực','Chưa có','Chưa đủ số ads'])];
+  if(none)return lack();
+  const allNone=l=>l.every(a=>a.cover==='none');
+  const shopRows=byShop().map(x=>{const s=total(x.list),b=L.gross(s),d=A.by[x.id];return allNone(x.list)?[esc(x.name),...Array(5).fill('Chưa có')]:[esc(x.name),vnd(s.wallet),vnd(s.cost),money(b),d==null?'Chưa có':vnd(d),d==null?'—':money(b-d)];});
+  if(Math.abs(A.rest)>=1000)shopRows.push(['Ads chưa chia được theo shop','—','—','—',vnd(A.rest),money(-A.rest)]);shopRows.push(sumRow(['Tổng',vnd(S.wallet),vnd(S.cost),money(g),vnd(A.total),hasLai?money(lai):'Chưa có']));
+  const ps=products().filter(p=>p.lsl>0||Math.abs(p.wallet)>=1),pl=found(ps).sort((a,b)=>sort==='lo'?(a.wallet-a.cost)-(b.wallet-b.cost):sort==='bien'?(a.wallet?(a.wallet-a.cost)/a.wallet:0)-(b.wallet?(b.wallet-b.cost)/b.wallet:0):(b.wallet-b.cost)-(a.wallet-a.cost));
+  return lack()+(noAds.length?'<div class="bcd-warn">Chi phí ads chưa đủ'+(hasLai?', lãi thực đang cao hơn thật':', chưa ra được lãi thực')+': '+esc(noAds.map(x=>mon(x[0])+' ('+x[1].join(', ')+')').join('; '))+'.</div>':'')+
+   kpis([hasLai?[tam?'Lãi thực (tạm tính)':'Lãi thực',vnd(lai),pct(lai,S.wallet)+' tiền về ví, chưa trừ đóng gói']:['Lãi trước quảng cáo',vnd(g),'Chưa đủ số ads để ra lãi thực'],['Tiền về ví',vnd(S.wallet),num(S.paidN)+' đơn'],['Giá vốn',vnd(S.cost),pct(S.cost,S.wallet)+' tiền về ví'],['Quảng cáo',hasLai||A.total?vnd(A.total):'Chưa có',hasLai?pct(A.total,S.wallet)+' tiền về ví':'Chưa đủ số ads']])+
+   h3('Cách tính')+table([['Khoản','',1.5],['Số tiền','n',1.2],['Ghi chú','',2]],step)+
+   (S.noCostN||S.unpaidN?'<div class="bcd-warn">Chưa tính vào lãi: '+[S.noCostN?num(S.noCostN)+' đơn thiếu giá vốn (tiền về ví '+vnd(S.noCostWallet)+')':'',S.unpaidN?num(S.unpaidN)+' đơn hoàn thành chưa thấy tiền về ví (tiền hàng '+vnd(S.unpaidVal)+')':''].filter(Boolean).join('; ')+'. Danh sách ở dưới.</div>':'')+
+   h3('Theo shop',kqGap.length?'Tổng ads lấy từ KQKD của Salework. Dữ liệu ads từng shop còn thiếu ngày, phần chênh để ở dòng riêng.':'')+table([['Shop','',1.4],['Tiền về ví','n',1.2],['Giá vốn','n',1.2],['Lãi trước ads','n',1.2],['Ads','n'],['Lãi thực','n',1.2]],shopRows)+
+   (res.months.length>1?h3('Theo tháng','Tính theo tháng khách đặt đơn.')+table([['Tháng','',1.2],['Tiền về ví','n',1.2],['Giá vốn','n',1.2],['Lãi trước ads','n',1.2],['Ads','n'],['Lãi thực','n',1.2]],byMonth().map(x=>{const s=total(x.list),b=L.gross(s),d=A.month[x.id];return allNone(x.list)?[esc(x.name),...Array(5).fill('Chưa có')]:[esc(x.name),vnd(s.wallet),vnd(s.cost),money(b),d?vnd(d):'Chưa có',d&&!A.noM[x.id]?money(b-d):'—'];})):'')+
+   h3('Lãi theo sản phẩm','Lãi trước quảng cáo. Tiền về của đơn nhiều món được chia theo giá trị từng món.')+search+'<select id="bcd-sort" aria-label="Sắp xếp"><option value="lai">Lãi nhiều nhất</option><option value="lo">Lỗ nhiều nhất</option><option value="bien">Biên lãi thấp nhất</option></select></div>'+
+   table([['Mã SKU','',1.35],['Sản phẩm','',2.2],['Số lượng','n',.8],['Tiền về ví','n',1.1],['Giá vốn','n',1.1],['Lãi','n',1.1],['Biên lãi','n',.8]],pl.slice(0,limit).map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.lsl),vnd(p.wallet),vnd(p.cost),money(p.wallet-p.cost),p.wallet>0?pct(p.wallet-p.cost,p.wallet):'—']))+more(pl)+
+   h3('Đơn bị lỗ',num(S.lossN)+' đơn, tổng lỗ '+vnd(S.lossSum)+'. Hiện 30 đơn lỗ nhiều nhất, file Excel có đủ.')+table([['Mã đơn','',1.2],['Shop'],['Hàng','',1.8],['Tiền về ví','n'],['Giá vốn','n'],['Lỗ','n']],loss.slice(0,30).map(x=>[esc(x[1]),esc(x[0]),esc(x[7]),money(x[4]),vnd(x[5]),money(x[6])]))+
+   h3('Mã thiếu giá vốn',ml.length?'Bổ sung giá hoặc liên kết mã trong SKU Tổng rồi xem lại, các đơn này sẽ tự được tính.':'')+(ml.length?table([['Mã SKU','',1.35],['Sản phẩm','',2],['Lý do','',1.7],['Số lượng','n',.8],['Tiền hàng','n']],ml.map(m=>[esc(m.code||'Không có mã'),spCell(m),esc(m.why),num(m.sl),vnd(m.val)])):'<p class="bcd-note">Không có mã nào thiếu.</p>')+
+   (un.length?h3('Đơn hoàn thành chưa thấy tiền về ví',num(un.length)+' đơn'+(un.some(u=>u[5])?', trong đó đã có khoản trừ '+vnd(un.reduce((s,u)=>s+u[5],0))+' chưa đưa vào lãi':'')+'. Hiện 30 đơn, file Excel có đủ.')+table([['Mã đơn'],['Shop'],['Ngày đặt','n'],['Ngày hoàn thành','n'],['Tiền hàng','n']],un.slice(0,30).map(u=>[esc(u[1]),esc(u[0]),esc(u[2]),esc(u[3]),vnd(u[4])])):'')+
+   (cat.dup.size?h3('Mã có hai giá vốn trong SKU Tổng','Đang dùng giá ở dòng đầu tiên.')+table([['Mã SKU','',1.35],['Tên','',2.5],['Các giá đang có','n',1.5]],[...cat.dup].map(([k,v])=>[esc(cat.sku.get(k).id),esc(cat.sku.get(k).name),v.map(vnd).join(' và ')])):'');
+ }
+ function lock(){return'<form class="bcd-lock" id="bcd-lock"><p class="bcd-note">Phần này có số lãi, giá vốn và tiền về ví. Nhập mật khẩu của khối Kế Toán để xem.</p><input type="password" id="bcd-pw" autocomplete="off" aria-label="Mật khẩu"><p class="bcd-note err" id="bcd-pwe" role="alert"></p><button class="bcd-btn pri">Mở</button></form>';}
+ function draw(){
+  $('bcd-tabs').innerHTML=TABS.map(t=>'<button type="button" role="tab" data-t="'+t[0]+'" aria-selected="'+(t[0]===tab)+'">'+t[1]+'</button>').join('');
+  const o=$('bcd-out');if(!res){o.innerHTML='';return;}
+  const need=tab==='phi'||tab==='lai';
+  if(need&&!authed()){o.innerHTML=lock();$('bcd-lock').onsubmit=e=>{e.preventDefault();if($('bcd-pw').value!==KETOAN_PASSWORD){$('bcd-pwe').textContent='Sai mật khẩu.';return;}try{sessionStorage.setItem('ketoan_authed','1');}catch{}o.innerHTML='';run();};return;}
+  if(!res.list.length){o.innerHTML='';return;}
+  if(need&&!res.full){if(res.err)o.innerHTML='<div class="bcd-warn">Chưa tính được phần này: '+esc(res.err)+'</div>';else{o.innerHTML='';run();}return;}
+  const sk={};for(const [n,m]of res.skip)(sk[n]=sk[n]||[]).push(Number(m.slice(5))+'/'+m.slice(0,4));const open=res.list.reduce((s,a)=>s+a.S.open,0);
+  o.innerHTML=(res.skip.length?'<div class="bcd-warn">Chưa tải đơn: '+esc(Object.entries(sk).map(([n,m])=>n+' (tháng '+m.join(', ')+')').join('; '))+'.</div>':'')+(open?'<div class="bcd-warn">'+num(open)+' đơn chưa hoàn thành lúc tải. Tải lại các tháng gần đây bằng tiện ích để cập nhật trạng thái.</div>':'')+{tong:vTong,sp:vSp,huy:vHuy,phi:vPhi,lai:vLai}[tab]();
+  const i=$('bcd-q');if(i){i.value=q;i.oninput=()=>{clearTimeout(i.t);i.t=setTimeout(()=>{q=i.value;limit=30;const y=scrollY;draw();const j=$('bcd-q');j.focus();j.setSelectionRange(q.length,q.length);scrollTo(0,y);},300);};}
+  const s=$('bcd-sort');if(s){s.value=sort;s.onchange=()=>{sort=s.value;limit=30;draw();};}
+  o.querySelectorAll('[data-more]').forEach(b=>b.onclick=()=>{limit+=50;draw();});
+ }
+ function xlsx(){
+  const wb=XLSX.utils.book_new(),put=(n,rows)=>rows.length&&XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),n),R=Math.round,open=authed()&&res.full;
+  put('Shop theo thang',res.list.map(a=>{const S=a.S,o={'Shop':a.shop,'Tháng':a.month,'Đơn đặt':S.orders,'Hoàn thành':S.done,'Hủy':S.cancel,'Chưa xong':S.open,'Sản phẩm bán':S.units,'Doanh thu':R(S.rev),'Giá trị đơn hủy':R(S.cancelVal),'Đơn trả hàng':S.retOrders,'Giá trị hàng trả':R(S.retVal)};
+   if(open&&a.cover==='none')o['Kỳ kế toán']='Chưa có';else if(open){const A=ads(a.month,[a.shopId]),d=A.by[a.shopId];Object.assign(o,{'Tiền về ví':R(S.wallet),'Giá vốn':R(S.cost),'Mất ở đơn hủy':R(S.cancelNet-S.lostCost),'Lãi trước ads':R(L.gross(S)),'Ads gồm VAT':d==null?'Chưa có':R(d),'Lãi thực':d==null?'':R(L.gross(S)-d),'Đơn thiếu giá vốn':S.noCostN,'Đơn chưa thấy tiền về':S.unpaidN,'Kỳ kế toán':a.cover==='full'?'Đủ':'Còn thiếu ngày','Ghi chú ads':A.gaps.join(', ')});}return o;}).concat(open&&Math.abs(adsAll().rest)>=1000?[{'Shop':'Ads chưa chia được theo shop','Ads gồm VAT':R(adsAll().rest),'Lãi thực':-R(adsAll().rest)}]:[]));
+  put('San pham',products().sort((a,b)=>b.rev-a.rev).map(p=>({'Mã SKU':p.code,'Sản phẩm':p.name,'Phân loại':p.vari,'Số lượng bán':p.sl,'Doanh thu':R(p.rev),'Số lượng hủy':p.huy,'Số lượng trả':p.tra,...(open?{'SL tính lãi':p.lsl,'Tiền về ví':R(p.wallet),'Giá vốn':R(p.cost),'Lãi trước ads':R(p.wallet-p.cost)}:{})})));
+  if(open){put('Don lo',res.list.flatMap(a=>a.loss.map(x=>({'Shop':a.shop,'Mã đơn':x[0],'Ngày đặt':x[1],'Hàng':x[6],'Tiền hàng':R(x[2]),'Tiền về ví':R(x[3]),'Giá vốn':R(x[4]),'Lãi':R(x[5])}))));
+   put('Ma thieu gia von',res.list.flatMap(a=>[...a.missing.values()].map(m=>({'Shop':a.shop,'Tháng':a.month,'Mã SKU':m.code,'Sản phẩm':m.name,'Phân loại':m.vari,'Lý do':m.why,'Số lượng':m.sl,'Tiền hàng':R(m.val),'Số đơn':m.orders.size}))));
+   put('Don chua ve tien',res.list.flatMap(a=>a.unpaid.map(u=>({'Shop':a.shop,'Mã đơn':u[0],'Ngày đặt':u[1],'Ngày hoàn thành':u[2],'Tiền hàng':R(u[3])}))));}
+  XLSX.writeFile(wb,'Bao cao theo don '+res.sel.from+(res.sel.to!==res.sel.from?' den '+res.sel.to:'')+'.xlsx');
+ }
+ let ready=false;
+ function init(){
+  if(ready)return;ready=true;fill();$('bcd-shop').innerHTML='<option value="all">Tất cả 6 shop</option>'+SHOP.map(s=>'<option value="'+s[0]+'">'+esc(s[1])+'</option>').join('');
+  $('bcd-from').onchange=()=>{start.done=1;if($('bcd-from').value>$('bcd-to').value)$('bcd-to').value=$('bcd-from').value;};$('bcd-to').onchange=()=>{start.done=1;if($('bcd-to').value<$('bcd-from').value)$('bcd-from').value=$('bcd-to').value;};
+  $('bcd-load').onclick=()=>token?start():connect();$('bcd-xlsx').onclick=xlsx;
+  $('bcd-tabs').onclick=e=>{const t=e.target.dataset.t;if(!t||busy)return;tab=t;q='';limit=30;draw();};draw();buttons();
+ }
+ return{init,_test:{set:t=>{token=t;},start,get res(){return res;}}};
+})();
+</script>
+<!-- BAO-CAO-DON-END -->
 <!-- MENU-2H-START: sắp xếp menu bên trái (28/12/2026), làm giống "Sắp xếp menu" của Bảng điều khiển SetTon.
      Dùng lại đúng các mục menu có sẵn, chỉ đổi chỗ, đổi tên, ẩn/hiện. Chưa lưu gì thì menu y như cũ.
      Quyền sửa do Apps Script BoCucDashboard.gs kiểm tra mã trên máy chủ, không kiểm tra ở đây. -->
