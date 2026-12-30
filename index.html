@@ -7760,7 +7760,7 @@ function spmExportPhieuNhap() {
 // ---- Đẩy sản phẩm vừa xử lý thẳng vào tab "SKU" của Google Sheet "SKU Tổng" ----
 // Gọi qua Apps Script Web App GẮN TRỰC TIẾP vào Sheet đó (xem file riêng
 // AppsScript_SKU_Tong_Push.gs) — Apps Script chạy bằng quyền chủ sở hữu Sheet, không cần
-// đăng nhập Google từ phía dashboard, giống hệt cách GIA_APPS_SCRIPT_URL đang chạy ở trên.
+// đăng nhập Google từ phía dashboard, giống cách ô nhập đơn hàng đang chạy.
 // Apps Script tự chặn ghi trùng theo "Mã SKU" (xác nhận Tân 2026-09-21) - bấm nút này 2 lần
 // với cùng dữ liệu sẽ KHÔNG tạo dòng trùng, chỉ báo "đã có sẵn, bỏ qua".
 //
@@ -16782,7 +16782,17 @@ async function blDoBlacklistSync(logFn) {
 // (Module độc lập, namespace "gia*" / "GIA" / "_gia...") — không
 // đụng tới biến/hàm của các module khác (TKX, TQ, sw, mkt, shopee...).
 // ══════════════════════════════════════════════════════════════
-const GIA_ORDERS_SHEET_ID = '1wNoIOc5ZbKwQd0bPY-CpOevWTIDIdut8q_iYh1SP_Ng';
+const GIA_ORDERS_SHEET_ID = '1wNoIOc5ZbKwQd0bPY-CpOevWTIDIdut8q_iYh1SP_Ng'; // "Cập Nhật Đơn Hằng Ngày" (đơn đến hết 2026)
+// 30/12/2026 (Tân duyệt): từ 2027 mỗi năm 1 file đơn, chọn theo năm trong tên tab. Thêm năm mới thì thêm 1 dòng ở đây,
+// ở ORDERS_FILES (Apps Script Order ADS Auto) và H2_FIXED_SHEETS (Apps Script Đọc dữ liệu chung).
+const GIA_ORDERS_FILES = {
+  2027: '1ylVO4odDrfYK8ygsLgfn_fbgLfI1pkjN-_jZYFf823Q' // "Cập nhật đơn 2027"
+};
+function giaOrdersSheetId(tab) {
+  const m = String(tab || '').match(/(\d{4})\s*$/), y = m ? Number(m[1]) : 0;
+  const yr = Object.keys(GIA_ORDERS_FILES).map(Number).filter(k => k <= y).sort((a, b) => b - a)[0];
+  return yr ? GIA_ORDERS_FILES[yr] : GIA_ORDERS_SHEET_ID;
+}
 // Tab tháng tự sinh: tháng hiện tại → "Tháng 1 2026" (mới → cũ), sang năm mới không phải sửa tay.
 const GIA_MONTH_TABS = [];
 function giaRefreshMonthTabs() {
@@ -16886,7 +16896,8 @@ async function giaInitPage() {
 // ── Nhập đơn hàng từ file Shopee export gốc → tự đẩy vào Google Sheet qua Apps Script ──
 // (Apps Script chạy bằng quyền chủ sở hữu Sheet, không cần OAuth từ phía dashboard — tránh
 //  hẳn vấn đề scope OAuth chưa được duyệt. Mỗi user tự tạo 1 Apps Script riêng cho Sheet của mình.)
-const GIA_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxCkxdxBIY5Q166ccnw-bz3jyWNmwEplk6ASzq5FUj-XXzmQ278WzHZ4IgwqL4VFiGrlw/exec';
+// 30/12/2026: ghi qua Apps Script "Order ADS Auto" (ADS_SHEET_BACKEND_URL, action submit_orders), chung đường với tiện ích
+// Chrome, để tự chọn đúng file đơn theo năm. Script cũ gắn trong Sheet 2026 không còn được trang này gọi.
 // Lưu ý: cột "Voucher/sản phẩm", "Giá bán 1 quyển", "%Giảm giá", "Shop" trong sheet đã có
 // công thức tính sẵn (kéo từ dòng trên xuống) — KHÔNG gửi giá trị cho các cột này, để
 // Apps Script tự copy công thức từ dòng liền trên xuống dòng mới thêm.
@@ -17086,6 +17097,19 @@ async function giaHandleOrdersImportFile(input) {
 // của Google Apps Script (batch gửi hết 1 lần 5655 dòng từng bị timeout giữa chừng, ghi thiếu
 // dữ liệu từ ngày 20-31 mà không báo rõ — xác nhận Tân 2026-08-09 sau khi tái hiện lỗi thực tế).
 const GIA_IMPORT_CHUNK_SIZE = 1200;
+// Chia phần theo ĐƠN: các dòng cùng mã đơn luôn nằm chung 1 phần. Apps Script ghép dòng theo mã đơn,
+// nếu 1 đơn bị cắt sang 2 phần thì phần sau sẽ ghi đè dòng của phần trước.
+function giaImportChunks(rows, size) {
+  const byCode = new Map();
+  rows.forEach(r => { const c = String(r[0]); if (!byCode.has(c)) byCode.set(c, []); byCode.get(c).push(r); });
+  const chunks = []; let cur = [];
+  byCode.forEach(lines => {
+    if (cur.length && cur.length + lines.length > size) { chunks.push(cur); cur = []; }
+    cur.push(...lines);
+  });
+  if (cur.length) chunks.push(cur);
+  return chunks;
+}
 
 async function giaSubmitOrdersImport() {
   if (!_giaImportPending) { alert('Chưa có dữ liệu hợp lệ để nhập. Hãy chọn file trước.'); return; }
@@ -17095,22 +17119,17 @@ async function giaSubmitOrdersImport() {
   const tabs = Object.keys(groups);
   let okTabs = [];
   for (const tab of tabs) {
-    const allRows = groups[tab];
-    const totalChunks = Math.ceil(allRows.length / GIA_IMPORT_CHUNK_SIZE) || 1;
+    const chunks = giaImportChunks(groups[tab], GIA_IMPORT_CHUNK_SIZE);
+    const allRows = chunks.flat();
+    const totalChunks = chunks.length || 1;
     let tabInserted = 0, tabUpdated = 0, sentRows = 0, tabFailed = false;
     for (let c = 0; c < totalChunks; c++) {
-      const chunkRows = allRows.slice(c * GIA_IMPORT_CHUNK_SIZE, (c + 1) * GIA_IMPORT_CHUNK_SIZE);
-      if (!chunkRows.length) continue;
+      const chunkRows = chunks[c];
+      if (!chunkRows) continue;
       const chunkLabel = totalChunks > 1 ? ` (phần ${c + 1}/${totalChunks})` : '';
       giaImportLog(`📤 Đang gửi ${chunkRows.length} dòng vào tab "${tab}"${chunkLabel}...`);
       try {
-        const resp = await fetch(GIA_APPS_SCRIPT_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ tab, headers: GIA_IMPORT_HEADERS, rows: chunkRows })
-        });
-        const data = await resp.json();
-        if (!data.ok) throw new Error(data.error || 'Lỗi không xác định từ Apps Script');
+        const data = await adsSheetCall({ action: 'submit_orders', tab, rows: chunkRows });
         tabInserted += Number(data.inserted) || 0;
         tabUpdated += Number(data.updated) || 0;
         sentRows += chunkRows.length;
@@ -17203,7 +17222,7 @@ async function giaDoSyncOrders(tab) {
   try {
     giaLog(`📥 Đang tải tab "${tab}" từ Google Sheet...`);
     const range = encodeURIComponent(tab) + '!A:Z';
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${GIA_ORDERS_SHEET_ID}/values/${range}?majorDimension=ROWS`;
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${giaOrdersSheetId(tab)}/values/${range}?majorDimension=ROWS`;
     const resp = await fetch(url, { headers: { Authorization: 'Bearer ' + _giaDriveToken } });
 
     if (resp.status === 401) {
