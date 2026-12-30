@@ -5251,6 +5251,7 @@ window.addEventListener('DOMContentLoaded', () => {
   // gọi trước khi setTimeout bên trong chạy) mà vẫn đợi đúng lúc dữ liệu Drive đọc xong. Tránh
   // đúng bug cũ: render chạy trước khi đọc Drive xong, hiện tạm số sai (all-time) rồi mới tự sửa
   // lại, trông như "chập chờn".
+  adsGopSom = adsGopRead(); // gọi máy chủ ngay, không đợi 2 giây bên dưới
   ovDriveLoadPromise = new Promise((resolve) => {
     setTimeout(async () => {
       // Load lịch sử ADS từ Google Drive (data đã sync qua Chi Tiết Campaigns)
@@ -12315,7 +12316,7 @@ async function sapiForceReloadFromDrive() {
   G.shops[shopKey] = { products: [], dateBlocks: [], loaded: false, filename: '', dailyTotals: {} };
 
   // Reload từ Drive — dateBlocks đã empty nên không bị skip
-  await sapiAutoLoadFromDrive();
+  await sapiAutoLoadFromDrive(null, true);
 
   // Lưu lại với dailyTotals đã được tính đúng (sum tất cả SP)
   await saveToStorage();
@@ -12329,12 +12330,38 @@ async function sapiForceReloadFromDrive() {
 // `logFn` tuỳ chọn (xác nhận Tân 2026-08-19) — truyền `sapiLog` khi gọi thủ công từ nút
 // "🔄 Đồng Bộ Từ Drive" để Tân thấy tiến trình ngay trên UI; để trống khi gọi tự động lúc mở
 // trang (như cũ, chỉ console.log, không làm phiền UI).
-async function sapiAutoLoadFromDrive(logFn) {
+// Đọc gộp (30/12/2026): máy chủ trả mọi file CSV ADS trong MỘT lần thay vì hơn 1.000 lần gọi. Trả null
+// (máy chủ chưa có file gộp, lỗi, quá 25 giây) thì đọc từng file như cũ nên không bao giờ thiếu số vì phần này.
+// soatDu = true (hai nút đồng bộ/tải lại): bắt máy chủ soát lại cả folder trước khi trả.
+let adsGopSom = null; // lượt đọc gọi sẵn ngay khi mở trang
+async function adsGopRead(soatDu) {
+  const gioiHan = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('quá giờ')), ms))]);
+  try {
+    if (typeof DecompressionStream !== 'function') return null;
+    if (soatDu) {
+      const r = await gioiHan(sapiCall('ads_gop_soat', {}), 60000);
+      if (!r.ready) return null;
+    }
+    const g = await gioiHan(sapiCall('ads_gop', {}), 25000);
+    if (!g.ready || !g.gz) return null;
+    const bytes = Uint8Array.from(atob(g.gz), c => c.charCodeAt(0));
+    const files = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    if (!Array.isArray(files) || !files.length) return null;
+    // Quá 6 tiếng chưa soát cả folder thì nhờ máy chủ soát ngầm (bắt file bị xóa/sửa tay), không ai phải chờ
+    if (Date.now() - g.soatAt > 6 * 3600000) setTimeout(() => sapiCall('ads_gop_soat', {}).catch(() => {}), 5000);
+    return files;
+  } catch (e) {
+    console.warn('[adsGopRead] đọc từng file như cũ:', e.message);
+    return null;
+  }
+}
+async function sapiAutoLoadFromDrive(logFn, soatDu) {
   if (!SAPI_PROXY) return;
   try {
     if (logFn) logFn('📂 Đang lấy danh sách file Chi Tiết Campaigns từ Drive...');
-    const resp = await sapiCall('list_drive_files', {});
-    const files = resp.files || [];
+    const som = adsGopSom; adsGopSom = null;
+    const gop = await ((!soatDu && som) || adsGopRead(soatDu));
+    const files = gop || (await sapiCall('list_drive_files', {})).files || [];
     if (!files.length) { if (logFn) logFn('Chưa có file Chi Tiết Campaigns nào trên Drive — bấm "📋 Chi Tiết Campaigns" trước.', 'warn'); return; }
     if (logFn) logFn(`  → ${files.length} file CSV trên Drive`);
 
@@ -12355,7 +12382,7 @@ async function sapiAutoLoadFromDrive(logFn) {
     if (!entries.length) return;
 
     // Đọc song song tất cả file
-    const contents = await Promise.all(
+    const contents = gop ? entries : await Promise.all(
       entries.map(e => sapiCall('read_drive_file', { file_id: e.id }).catch(() => ({ content: null })))
     );
 
@@ -12439,7 +12466,7 @@ async function sapiSyncFromDriveClick() {
   const btn = document.getElementById('sapi-drive-sync-btn');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang đồng bộ...'; }
   try {
-    await sapiAutoLoadFromDrive(sapiLog);
+    await sapiAutoLoadFromDrive(sapiLog, true);
     const lastSyncEl = document.getElementById('sapi-drive-last-sync');
     if (lastSyncEl) lastSyncEl.textContent = `Đồng bộ lúc ${new Date().toLocaleString('vi-VN')}`;
   } finally {
