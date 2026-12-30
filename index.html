@@ -2863,6 +2863,7 @@
         </button>
       </div>
 
+      <div id="giaday-note" style="display:none;margin-bottom:12px;padding:10px 14px;border:1px solid #f0c36d;background:#fff8e6;color:#7a4b00;border-radius:8px;font-size:13px;line-height:1.5"></div>
       <div id="giaday-report" style="display:none">
         <div class="kpi-grid" style="margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
           <div class="kpi-card navy"><div class="kpi-label">Tổng SKU Bán Ra</div><div class="kpi-value" id="giaday-kpi-sku">0</div></div>
@@ -17371,8 +17372,21 @@ async function tonAutoDeductSoldAfterSync() {
     if (d.stockJson) { try { stock = JSON.parse(d.stockJson); } catch (e) { stock = {}; } }
     else if (d.stock) { stock = d.stock; }
 
-    const snapshotDateStr = String(d.updatedAt).slice(0, 10);
-    const sold = await tonComputeSoldSinceDate(snapshotDateStr);
+    // Sửa 30/12/2026: trước đây mỗi lần trừ lại dời mốc sang ngày bấm, nên đơn đặt đúng ngày bấm (sáng hôm sau mới tải về)
+    // không bao giờ được trừ. Nay giữ mốc = ngày lưu file tồn (mocTon) và nhớ đã trừ bao nhiêu từ mốc đó (daTruJson);
+    // mỗi lần chỉ trừ phần tăng thêm → đơn về trễ, ngày tải bù vẫn được trừ, bấm nhiều lần không trừ trùng.
+    // Lưu file tồn mới sẽ ghi đè cả bản ghi này → mốc và phần đã trừ tự làm lại từ đầu.
+    const mocTon = d.mocTon || new Date(Date.parse(d.updatedAt) + 7 * 3600e3).toISOString().slice(0, 10);   // ngày theo giờ VN
+    let daTru = {};
+    if (d.mocTon && d.daTruJson) daTru = JSON.parse(d.daTruJson);
+    const tongBan = await tonComputeSoldSinceDate(mocTon);
+    const sold = new Map();
+    tongBan.forEach((s, sku) => {
+      const cu = daTru[sku] || [0, 0], hn = Math.max(0, s.hn - cu[0]), hcm = Math.max(0, s.hcm - cu[1]);
+      if (hn || hcm) sold.set(sku, { hn, hcm });
+      daTru[sku] = [Math.max(s.hn, cu[0]), Math.max(s.hcm, cu[1])];
+    });
+    if (tongBan.khongMa) giaLog(`ℹ️ Tự trừ tồn kho: ${tongBan.khongMa.toLocaleString('vi-VN')} sản phẩm bán từ sau ngày ${mocTon.split('-').reverse().join('/')} chưa có mã SKU nên không trừ được.`);
     if (!sold.size) { giaLog('ℹ️ Tự trừ tồn kho: không có SKU nào bán mới từ mốc chốt tồn, không có gì để trừ.'); return; }
 
     await blLoadIfNeeded();
@@ -17400,6 +17414,7 @@ async function tonAutoDeductSoldAfterSync() {
     await db.collection('tonkho_thuc').doc('all').set({
       stockJson: JSON.stringify(stock),
       fileNames: d.fileNames || [],
+      mocTon, daTruJson: JSON.stringify(daTru),
       updatedAt: new Date().toISOString()
     });
     SHARED.tonLookup = null; // ép tải lại dữ liệu mới ở các module khác (Cập Nhật Tồn Kho...)
@@ -17414,6 +17429,7 @@ async function tonAutoDeductSoldAfterSync() {
 // giaLoadChunkedField, giaNormalizeDateStr (các hàm dùng chung đã chạy ổn).
 async function tonComputeSoldSinceDate(snapshotDateStr) {
   const sold = new Map();
+  sold.khongMa = 0;   // số sản phẩm bán ra mà đơn không có mã SKU (không biết trừ mã nào)
   if (!snapshotDateStr) return sold;
   const tabs = cbMonthTabsSince(snapshotDateStr);
   for (const tab of tabs) {
@@ -17428,7 +17444,7 @@ async function tonComputeSoldSinceDate(snapshotDateStr) {
       const dateStr = giaNormalizeDateStr(r.ngay);
       if (!dateStr || dateStr <= snapshotDateStr) return;
       const skuRaw = String(r.sku || '').trim();
-      if (!skuRaw) return;
+      if (!skuRaw) { sold.khongMa += Number(r.soLuong) || 0; return; }
       const skus = skuRaw.split(',').map(s => s.trim()).filter(Boolean);
       const qty = Number(r.soLuong) || 0;
       if (!skus.length || !qty) return;
@@ -17899,6 +17915,7 @@ function giaRenderDailySummary(rows) {
   const tbody = document.getElementById('gia-check-daily-tbody');
   if (!tbody) return;
   const byDay = new Map(); // key "YYYY-MM-DD" (hoặc 'unknown') -> { label, count, pos, neg, troGia, maGiamGia }
+  const daCongVoucher = new Set();
   rows.forEach(r => {
     const norm = giaNormalizeDateStr(r.ngay);
     const key = norm || 'unknown';
@@ -17906,7 +17923,9 @@ function giaRenderDailySummary(rows) {
     let g = byDay.get(key);
     if (!g) { g = { label, count: 0, pos: 0, neg: 0, troGia: 0, maGiamGia: 0 }; byDay.set(key, g); }
     g.troGia += Number(r.duocShopeeTroGia) || 0;
-    g.maGiamGia += Number(r.maGiamGiaShop) || 0;
+    // Shopee lặp mã giảm giá của shop trên MỌI dòng của đơn → chỉ cộng 1 lần mỗi đơn (30/12/2026)
+    const donKey = String(r.maDon || '').trim();
+    if (!donKey || !daCongVoucher.has(donKey)) { if (donKey) daCongVoucher.add(donKey); g.maGiamGia += Number(r.maGiamGiaShop) || 0; }
     if (r.giaBanChuan == null) return;
     const chenh = r.giaBanChuan - r.giaBan;
     if (!chenh) return;
@@ -17999,6 +18018,9 @@ const GIADAY = {
 };
 
 function giaDayLog(msg, type) {
+  const note = document.getElementById('giaday-note');   // cảnh báo/lỗi hiện ngay trên bảng (ô log bên dưới đang ẩn)
+  if (note && type === 'info') { note.textContent = ''; note.style.display = 'none'; }
+  if (note && (type === 'warn' || type === 'err')) { note.textContent = msg; note.style.display = 'block'; }
   const el = document.getElementById('giaday-log');
   if (!el) return;
   const color = type === 'err' ? 'var(--red)' : type === 'ok' ? 'var(--green)' : type === 'warn' ? '#b8860b' : 'var(--text2)';
@@ -18125,7 +18147,7 @@ async function giaDayRun() {
   try {
     const now = new Date();
     const tabsToLoad = new Set();
-    const cur = new Date(GIADAY.startDate + 'T00:00:00');
+    const cur = new Date(GIADAY.startDate.slice(0, 7) + '-01T00:00:00');   // từ mùng 1: đi từng tháng mà không sót tháng cuối (15/12 → 05/01, 31/01 → 28/02)
     const endD = new Date(GIADAY.endDate + 'T00:00:00');
     while (cur <= endD) {
       const y = cur.getFullYear(), mo = cur.getMonth() + 1;
@@ -18157,12 +18179,13 @@ async function giaDayRun() {
       allRows.push(...rows);
     }
     const rawRows = [];
-    let totalDong = 0;
+    const ngayCoDon = new Set();
+    let totalDong = 0, slKhongMa = 0;
     allRows.forEach(r => {
       const ds = giaNormalizeDateStr(r.ngay);
       if (!ds || ds < GIADAY.startDate || ds > GIADAY.endDate) return;
+      ngayCoDon.add(ds);
       const skuRaw = String(r.sku || '').trim();
-      if (!skuRaw) return;
       const qty = Number(r.soLuong) || 0;
       if (!qty) return;
       const skus = skuRaw.split(',').map(s => s.trim()).filter(Boolean);
@@ -18170,6 +18193,12 @@ async function giaDayRun() {
       const tenSp = String(r.tenSp || '').trim();
       const shop = String(r.shop || '').trim();
       totalDong++;
+      if (!skus.length) {   // phân loại chưa khai SKU trên Shopee (thường là combo): hiện thành dòng riêng, không bỏ (30/12/2026)
+        const pl = String(r.phanLoai || '').trim();
+        slKhongMa += qty;
+        rawRows.push({ sku: '(chưa có mã)', key: 'khong-ma|' + tenSp + '|' + pl, tenSp: tenSp + (pl ? ' (' + pl + ')' : ''), kho, qty, shop });
+        return;
+      }
       skus.forEach(sku => {
         rawRows.push({ sku, tenSp, kho, qty, shop });
       });
@@ -18188,7 +18217,16 @@ async function giaDayRun() {
     giaDayBuildRows();
     const fmtD = ds => ds.split('-').reverse().join('/');
     const rangeLabel = GIADAY.startDate === GIADAY.endDate ? fmtD(GIADAY.startDate) : `${fmtD(GIADAY.startDate)} – ${fmtD(GIADAY.endDate)}`;
-    giaDayLog(`✅ ${rangeLabel} — ${GIADAY.rows.length} SKU bán ra từ ${totalDong} dòng đơn.`, 'ok');
+    giaDayLog(`✅ ${rangeLabel} — ${GIADAY.rows.length} SKU bán ra từ ${totalDong} dòng đơn.${slKhongMa ? ` Trong đó ${slKhongMa.toLocaleString('vi-VN')} sản phẩm chưa có mã SKU, xem các dòng "(chưa có mã)".` : ''}`, 'ok');
+    // Ngày đã qua mà không có đơn nào trong hệ thống = chưa tải/đồng bộ → phải báo, không để hiểu nhầm là số đủ (30/12/2026)
+    const homNay = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const ngayThieu = [];
+    for (let t = Date.parse(GIADAY.startDate); ; t += 864e5) {
+      const ds = new Date(t).toISOString().slice(0, 10);
+      if (ds > GIADAY.endDate || ds >= homNay) break;
+      if (!ngayCoDon.has(ds)) ngayThieu.push(ds);
+    }
+    if (ngayThieu.length) giaDayLog(`⚠️ Thiếu đơn của ${ngayThieu.length} ngày: ${ngayThieu.slice(0, 10).map(fmtD).join(', ')}${ngayThieu.length > 10 ? '…' : ''}. Số bên dưới chưa đủ, hãy bấm "Đồng bộ đơn hàng" ở mục ① cho tháng đó rồi xem lại.`, 'warn');
     const reportEl = document.getElementById('giaday-report');
     if (reportEl) reportEl.style.display = 'block';
     const exportBtn = document.getElementById('giaday-export-btn');
@@ -18206,14 +18244,15 @@ function giaDayBuildRows() {
   const skuMap = new Map();
   (GIADAY.rawRows || []).forEach(x => {
     if (shopFilter !== 'all' && x.shop !== shopFilter) return;
-    let cur = skuMap.get(x.sku);
-    if (!cur) { cur = { tenSp: x.tenSp || x.sku, hn: 0, hcm: 0 }; skuMap.set(x.sku, cur); }
+    const key = x.key || x.sku;
+    let cur = skuMap.get(key);
+    if (!cur) { cur = { sku: x.sku, tenSp: x.tenSp || x.sku, hn: 0, hcm: 0 }; skuMap.set(key, cur); }
     if (!cur.tenSp && x.tenSp) cur.tenSp = x.tenSp;
     if (x.kho === 'hn') cur.hn += x.qty;
     else if (x.kho === 'hcm') cur.hcm += x.qty;
   });
   GIADAY.rows = Array.from(skuMap.entries())
-    .map(([sku, v]) => ({ sku, tenSp: v.tenSp, hn: v.hn, hcm: v.hcm, total: v.hn + v.hcm }))
+    .map(([, v]) => ({ sku: v.sku, tenSp: v.tenSp, hn: v.hn, hcm: v.hcm, total: v.hn + v.hcm }))
     .sort((a, b) => b.total - a.total);
 }
 
@@ -18319,12 +18358,14 @@ async function giaOverviewRun() {
     // tính theo TỪNG ĐƠN. "Giá ưu đãi"/"Số lượng" là dữ liệu theo dòng SKU (phải cộng dồn mọi
     // dòng của cùng 1 đơn), còn "Mã giảm giá của Shop" là dữ liệu cấp đơn hàng (chỉ trừ 1 lần/đơn,
     // không trừ theo từng dòng SKU — nếu không sẽ bị lỗi nhân đôi y hệt lỗi đã sửa ở 3 field kia).
-    const revenueByOrder = new Map();
+    // "Được Shopee trợ giá" Shopee ghi RIÊNG từng dòng sản phẩm (đối chiếu file kế toán 30/12/2026) → cũng phải cộng dồn mọi dòng.
+    const revenueByOrder = new Map(), troGiaByOrder = new Map();
     entry.rows.forEach(r => {
       const key = String(r.maDon || '').trim();
       if (!key) return;
       const gross = (Number(r.giaUuDai) || 0) * (Number(r.soLuong) || 0);
       revenueByOrder.set(key, (revenueByOrder.get(key) || 0) + gross);
+      troGiaByOrder.set(key, (troGiaByOrder.get(key) || 0) + (Number(r.duocShopeeTroGia) || 0));
     });
 
     // FIX 2026-08-09 (xác nhận Tân, bằng chứng đơn 2608018JBD9ATX): khác với các field tiền
@@ -18353,7 +18394,7 @@ async function giaOverviewRun() {
       r.doanhSo = (revenueByOrder.get(key) || 0) - (Number(r.maGiamGiaShop) || 0);
       r.donViVanChuyen = donViByOrder.get(key) || '';
       r.tinhThanhPho = tinhThanhByOrder.get(key) || '';
-      orderRows.push(r);
+      orderRows.push({ ...r, duocShopeeTroGia: troGiaByOrder.get(key) || 0 });   // bản sao: không sửa số từng dòng trong GIA.orders (Kiểm Soát Giá đang dùng)
     });
     GIA_OV_ORDER_ROWS = orderRows;
 
@@ -30772,8 +30813,13 @@ const BaoCaoDon=(()=>{
   const k='kt|'+f.id,old=await cget(k);if(old&&old.mt===f.modifiedTime&&old.v===1)return old;
   const meta=await api('https://sheets.googleapis.com/v4/spreadsheets/'+f.id+'?fields=sheets(properties(title,gridProperties(rowCount)))'),tabs=meta.sheets.map(s=>s.properties),rg=t=>"'"+t.replace(/'/g,"''")+"'!";
   const w=tabs.find(t=>t.title==='Giao dịch số dư'),inc=tabs.filter(t=>/^(XI · )?(Doanh thu|Income)(\s*-\s*\d+)?$/i.test(t.title));
-  if(!w||!inc.length)throw Error('File kế toán "'+f.name+'" chưa tải xong (thiếu tab doanh thu hoặc giao dịch số dư).');
+  const chua='File kế toán "'+f.name+'" chưa tải xong (thiếu tab doanh thu hoặc giao dịch số dư).',sum=tabs.filter(t=>/^(XI · )?Summary$/i.test(t.title));
+  if(!w||!inc.length&&!sum.length)throw Error(chua);
   const [wv]=await values(f.id,[rg(w.title)+'A1:I']);head(wv[0],{1:'Loại giao dịch',2:'Chi tiết',3:'Mã đơn hàng',5:'Số tiền (VND)',8:'Mã giao dịch API'},f.name);
+  if(!inc.length){ // shop chưa bán trong kỳ: mọi Summary có tổng 0 và ví không có dòng nào thì là file đủ, doanh thu 0
+   const sv=await values(f.id,sum.map(t=>rg(t.title)+'A1:D60')),zero=v=>{const r=v.filter(r=>/^3\.\s*Tổng số tiền\s*$/i.test(String(r[0]||'').trim()));return r.length===1&&r[0][3]===0;};
+   if(!sv.every(zero)||wv.length>1)throw Error(chua);
+  }
   const out={v:1,mt:f.modifiedTime,to:f.to,from:f.from,w:L.walletRows(wv.slice(1)),inc:{}},all=[];
   for(const t of inc){const [a,b]=await values(f.id,[rg(t.title)+'A3:C',rg(t.title)+'M3:AK']);if(!a.length)continue;
    head(a[0],{1:'Đơn hàng / Sản phẩm',2:'Mã đơn hàng'},f.name);let cols;try{cols=L.incomeCols(b[0]);}catch(e){throw Error(f.name+': '+e.message);}
