@@ -30616,6 +30616,15 @@ const DonLai=(function(){
  // rows: các dòng của tab "Giao dịch số dư" (không kể tiêu đề) → dạng gọn [mã giao dịch, mã đơn, số tiền, loại, ngày]
  function walletRows(rows){const out=[];for(const r of rows){const a=Number(r[5]);if(!norm(r[8])||!isFinite(a)||r[5]===''||r[5]==null)continue;if(norm(r[6])&&!/thành công/i.test(r[6]))continue;out.push([norm(r[8]),codeOf(r),a,norm(r[1]),norm(r[0]).slice(0,10)]);}return out;}
  const INC=['paid','price','refund','shipBuyer','shipReal','shipSub','shipReturn','piship','shipFail','shopeeSub','vShop','vCo','xuShop','xuCo','fFix','fServ','fPay','fAff','fPi','fAds','vat','tncn','inst1','inst2','trade']; // cột 12..36 của tab Doanh thu
+ // Tên cột thật trong file Shopee, cùng thứ tự với INC. Có 2 tên = Shopee đã đổi tên cột đó giữa các lần tải.
+ const INC_HEAD=['Tổng tiền đã thanh toán','Giá sản phẩm','Số tiền hoàn lại','Phí vận chuyển Người mua trả','Phí vận chuyển thực tế','Phí vận chuyển được trợ giá từ Shopee','Phí vận chuyển trả hàng (đơn Trả hàng/hoàn tiền)','Phí vận chuyển được hoàn bởi PiShip','Phí vận chuyển trả hàng (đơn giao không thành công)','Sản phẩm được trợ giá từ Shopee','Mã ưu đãi do Người Bán chịu','Mã ưu đãi Đồng Tài Trợ do Người Bán chịu','Mã hoàn xu do Người Bán chịu','Mã hoàn xu Đồng Tài Trợ do Người Bán chịu','Phí cố định','Phí Dịch Vụ','Phí xử lý giao dịch','Phí hoa hồng Tiếp thị liên kết','Phí dịch vụ PiShip',['Phí DVHT Nạp Tiền Tự Động (từ doanh thu đơn hàng)','Phí dịch vụ hiển thị NTTD (từ doanh thu đơn hàng)'],'Thuế GTGT','Thuế TNCN','Phí lắp đặt người mua trả','Phí lắp đặt thực tế','Trade-in Bonus by Seller'];
+ // Tìm vị trí từng cột tiền theo tên. Thiếu, trùng hoặc có cột lạ thì dừng, không đoán theo vị trí.
+ function incomeCols(headRow){
+  const h=(headRow||[]).map(low),names=INC_HEAD.map(x=>[].concat(x)),cols=names.map(ns=>{const at=[];h.forEach((x,i)=>{if(ns.some(n=>low(n)===x))at.push(i);});
+   if(at.length!==1)throw Error((at.length?'có '+at.length+' cột trùng tên "':'không thấy cột "')+ns[0]+'", dừng để tránh tính sai.');return at[0];});
+  const la=h.findIndex((x,i)=>x&&!cols.includes(i));if(la>=0)throw Error('có cột tiền mới "'+norm(headRow[la])+'", dừng để tránh tính sai.');
+  return cols;
+ }
  function incomeRows(rows){const out={};for(const r of rows){if(norm(r[1])!=='Order')continue;const c=norm(r[2]);if(!c)continue;const v=INC.map((_,i)=>Number(r[12+i])||0),o=out[c];out[c]=o?o.map((x,i)=>x+v[i]):v;}return out;}
  // files: [{to:'YYYY-MM-DD', w:[...], inc:{...}}]. Các kỳ kế toán gối nhau: ví bỏ trùng theo mã giao dịch, thu nhập lấy kỳ mới nhất có đơn đó.
  function money(files){
@@ -30669,7 +30678,7 @@ const DonLai=(function(){
  const gross=S=>S.wallet-S.cost+S.cancelNet-S.lostCost;
  // Kỳ kế toán "Kỳ 01-11 đến 22-12-2026", "Kỳ 15-12-2025 đến 20-01-2026"
  function period(name){const m=/^Kỳ (\d{2})-(\d{2})(?:-(\d{4}))? đến (\d{2})-(\d{2})-(\d{4})$/.exec(norm(name));if(!m)return null;return{from:(m[3]||m[6])+'-'+m[2]+'-'+m[1],to:m[6]+'-'+m[5]+'-'+m[4]};}
- return{norm,low,cost,shopKey,catalog,resolve,unitCost,walletRows,incomeRows,money,analyze,add,blank,gross,period,INC,codeOf,reason};
+ return{norm,low,cost,shopKey,catalog,resolve,unitCost,walletRows,incomeCols,incomeRows,money,analyze,add,blank,gross,period,INC,codeOf,reason};
 })();
 
 const BaoCaoDon=(()=>{
@@ -30748,8 +30757,8 @@ const BaoCaoDon=(()=>{
   const [wv]=await values(f.id,[rg(w.title)+'A1:I']);head(wv[0],{1:'Loại giao dịch',2:'Chi tiết',3:'Mã đơn hàng',5:'Số tiền (VND)',8:'Mã giao dịch API'},f.name);
   const out={v:1,mt:f.modifiedTime,to:f.to,from:f.from,w:L.walletRows(wv.slice(1)),inc:{}},all=[];
   for(const t of inc){const [a,b]=await values(f.id,[rg(t.title)+'A3:C',rg(t.title)+'M3:AK']);if(!a.length)continue;
-   head(a[0],{1:'Đơn hàng / Sản phẩm',2:'Mã đơn hàng'},f.name);head(b[0],{0:'Tổng tiền đã thanh toán',14:'Phí cố định',15:'Phí Dịch Vụ',16:'Phí xử lý giao dịch',20:'Thuế GTGT'},f.name);if(!/nạp tiền tự động/i.test(String(b[0][19])))throw Error(f.name+': cột phí nạp tiền tự động đã đổi, dừng để tránh tính sai.');
-   all.push(...a.slice(1).map((r,i)=>{const x=[r[0],r[1],r[2]];(b[i+1]||[]).forEach((v,j)=>x[12+j]=v);return x;}));}
+   head(a[0],{1:'Đơn hàng / Sản phẩm',2:'Mã đơn hàng'},f.name);let cols;try{cols=L.incomeCols(b[0]);}catch(e){throw Error(f.name+': '+e.message);}
+   all.push(...a.slice(1).map((r,i)=>{const x=[r[0],r[1],r[2]];const y=b[i+1]||[];cols.forEach((c,j)=>x[12+j]=y[c]);return x;}));}
   out.inc=L.incomeRows(all);
   await cset(k,out);return out;
  }
