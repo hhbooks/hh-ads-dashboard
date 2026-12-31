@@ -24118,7 +24118,7 @@ function bcdlResolveDate(ngayRaw, idVal) {
     });
   } else if (m2) {
     const a = parseInt(m2[1], 10), b = parseInt(m2[2], 10);
-    [2024, 2025, 2026].forEach(y => {
+    Array.from({ length: Math.max(3, new Date().getFullYear() - 2023) }, (_, i) => 2024 + i).forEach(y => { // 2024 đến năm hiện tại
       [[a, b], [b, a]].forEach(([mm, dd]) => {
         if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
           const d = new Date(y, mm - 1, dd);
@@ -30971,6 +30971,7 @@ async function dcrToggleSchedule() {
 #page-bc-don .bcd-t tbody tr:nth-child(even){background:#f7f9fc}
 #page-bc-don .bcd-t tr.sum td{font-weight:700;background:#edf2f8}
 #page-bc-don .bcd-neg{color:#b42318}
+#page-bc-don .bcd-ma{display:block}
 #page-bc-don .bcd-sub{display:block;font-size:14px;color:#5b6d85}
 #page-bc-don .bcd-tools{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0 12px}
 #page-bc-don .bcd-tools>*{flex:0 1 300px}
@@ -30989,6 +30990,7 @@ const DonLai=(function(){
  const low=s=>norm(s).toLowerCase();
  // Giá vốn trong SKU Tổng: số, hoặc chữ dạng số ("11025", "11.025"). Trống, #N/A, 0, số âm = chưa có giá.
  function cost(v){if(typeof v==='number')return v>0?v:null;let s=norm(v).replace(/[đ₫\s]/gi,'');if(/^\d{1,3}([.,]\d{3})+$/.test(s))s=s.replace(/[.,]/g,'');return /^\d+(\.\d+)?$/.test(s)&&Number(s)>0?Number(s):null;}
+ const vk=s=>low(s).replace(/[\[\]{}]/g,' ').replace(/\s+/g,' ').trim(); // tên phân loại: bỏ khác biệt kiểu ngoặc
  const shopKey=s=>low(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
  function catalog(skuRows,mapRows){
   const sku=new Map(),dup=new Map();
@@ -31006,9 +31008,20 @@ const DonLai=(function(){
    if(g.sku){push(bySku,g.shop+'|'+g.sku,g);push(anySku,g.sku,g);}push(byName,g.shop+'|'+g.name,g);}
   return{sku,dup,bySku,byName,anySku};
  }
+ // Combo Shopee không có mã SKU và MAP SW chưa có (hoặc MAP SW chỉ còn ấn bản mới): mã từng cuốn lấy từ đơn Kho Vận Salework 2026.
+ // [shop, tên, phân loại, [[đặt trước ngày, 'mã mã*số lượng'], ...]]; ngày trống = dùng khi MAP SW không có. Chỉ có mã hàng, không có giá.
+ const KHO_SHOP=['huy hoang bookstore','2h books store','2h books','hoa cu 2h','2h home living','nha sach 2hbooks'];
+ const KHO=new Map([[5,"sách cờ vua của lương trọng minh hlv cờ vua quốc tế, sách cờ vua cho bé, khai cục đến tàn cục","[combo 3 tập]",[["2026-06-06","8936049632976 8936049632983 8936049632921"],["","8936049632976 8936049632990 8936049633003"]]],[0,"sách 30 chủ đề từ vựng tiếng anh tb 2025, sách tiếng anh, sách tự ôn tiếng anh, cô trang anh","[combo 2 tập 2025]",[["","8935095635009 8935095635016"]]],[2,"trọn bộ sách chủ tịch hồ chí minh hành trình đến thắng lợi, vang vọng hào khí tháng 8, hành trình 79 mùa xuân - 2h books","[ combo 3c ]",[["","8935095634897 8935095634903 8935095634910"]]],[2,"sách 25 chuyên đề ngữ pháp tiếng anh tập 1 và 2, tác giả cô trang anh, tổng ôn ngữ pháp tiếng anh","[ bộ 2 tập - tb cũ ]",[["","8935095626632 8935095626649"]]],[2,"sách cờ vua của lương trọng minh hlv cờ vua quốc tế, sách cờ vua cho bé, sách dạy cờ vua - 2h books","[ bộ 3 tập ]",[["2026-10-16","8936049632976 8936049632990 8936049633003"]]],[2,"sách yêu những điều không hoàn hảo, bước chậm lại, khi mọi điều - tuyển tập hae min - 2h books","combo 3 cuốn",[["","8935235242975 8935235243163 8935235243927"]]],[2,"combo giải thích ngữ pháp và ngữ pháp tiếng anh, bộ đôi cho người mất gốc, học tiếng anh căn bản","[ bộ 2 cuốn ]",[["","8794064800554 8794064800561"]]],[0,"trọn bộ sách chủ tịch hồ chí minh hành trình đến thắng lợi, vang vọng hào khí tháng 8, hành trình 79 mùa xuân","[combo 3 cuốn bác hồ",[["","8935095634897 8935095634903 8935095634910"]]],[2,"sách - combo ngôi nhà kỳ quái và bức tranh kỳ quái - tặng bookmark và bản đồ - 2h books","",[["","8935095632763 8935095633432"]]],[5,"sách combo 6 cuốn plants vs zombie thế giới robot","",[["","8935095629688 8935095629695 8935095629701 8935095629718 8935095629725 8935095629732"]]],[0,"sách - combo 25 chuyên đề ngữ pháp tiếng anh trọng tâm (bộ 2 tập)","{ combo 2 tập }",[["","8935095626632 8935095626649"]]],[2,"sách combo tổng ôn ngữ pháp tiếng anh, tổng ôn từ vựng - 2h books moon","[combo từ vựng ta]",[["","9786044046532 9786044046549"]]],[2,"sách tổng ôn toán 9 tái bản mới nhất tập 1 và 2, sách toán 9 ôn thi vào 10 - 2h books moon","[ combo 2 tập ]",[["","9786044096063 9786320002917"]]],[2,"sách don quixote nhà quý tộc tài ba xứ mancha tập 1 và 2 - 2h books","[ bộ 2 tập ]",[["2026-08-09","8935235246379 8935235236097"]]],[2,"sách bố con cá gai, người bố cá gai của tôi, câu chuyện cảm động của hai cha con - lk 2h books","combo 2 cuốn",[["","8935235244573 8935235246850"]]],[2,"combo lí luận văn học tập 1,2,3 - sách nghiên cứu và bàn về văn học - 2h books","[ bộ 3 tập ]",[["2026-04-27","8935220600841 8935220600858 8935220687965"],["2026-06-28","8935220690712 8935220600858 8935220690538"]]],[2,"sách tuổi thơ dữ dội tập 1 và tập 2, văn học việt nam, truyện chiến tranh và những đứa trẻ - phùng quán","[ bộ 2 tập ]",[["","8935244827972 8935244827989"]]],[2,"tuyển tập thơ trần đăng khoa, bộ góc sân và khoảng trời in màu, thơ cho thiếu nhi - 2h books","combo 5 cuốn",[["","8935095634545 8935095634552 8935095634569 8935095634576 8935095634583"]]],[5,"sách lí luận văn học, combo sách lí luận văn học, tập 1,2,3, nhà sách 2hbooks","[bộ 3 tập]",[["2026-04-27","8935220600841 8935220600858 8935220687965"],["","8935220690712 8935220600858 8935220690538"]]],[1,"bộ sách học đệm piano cơ bản kèm file audio (tái bản 2025) - 2h books store","[combo 3 tập]",[["2026-05-17","8935095629534 8935095634767 8935095634774"]]],[0,"sách trở về năm tháng bố tôi là hot boy - 2 tập (đinh tị), lk","[combo 2 tập]",[["","8935212367615 8935212367622"]]],[5,"sách plants vs zombies hỏi đáp khoa học: động vật lưỡng cư, sinh tồn nơi hoang dã, tặng thẻ bài","[combo 2 cuốn]",[["","8935095635177 8935095635184"]]],[2,"truyện tranh trái cây đại chiến zombie – thế giới robot (trọn bộ 6 tập) - 2h books","",[["","8935095629688 8935095629695 8935095629701 8935095629718 8935095629725 8935095629732"]]],[2,"sách tottochan bên cửa sổ và chuyện tiếp theo (tái bản 2025) - 2h books","[ combo 2 tập ]",[["","8935235241848 8935235244665"]]],[2,"trọn bộ sách chủ tịch hồ chí minh hành trình đến thắng lợi, vang vọng hào khí tháng 8, hành trình 79 mùa xuân - 2h books","[79 mx + vang vọng]",[["","8935095634903 8935095634910"]]],[0,"sách combo 3 cuốn 25 chuyên đề ngữ pháp tiếng anh trọng tâm (tập 1+2) + cẩm nang cấu trúc tiếng anh","",[["","8935095626632 8935095626649 8935095627752"]]],[2,"combo 5 vở chép nhạc, tập chép nhạc, giấy khuông nhạc sẵn đủ kích cỡ - 2h books","set 5 vở,[ 40 trang ]",[["","8935095632688*5"]]],[2,"combo 5 vở chép nhạc, tập chép nhạc, giấy khuông nhạc sẵn đủ kích cỡ - 2h books","set 5 vở,[ 36 trang xanh lá ]",[["","8935095632664*5"]]],[5,"bút highlight 6 màu pastel, mực ra đều, đậm, đánh dấu ghi chú nội dung, bút dạ quang, nổi bật nội dung, bossee","[6 màu],6 bút",[["","BOSE-1061 BOSE-1062 BOSE-1063 BOSE-1064 BOSE-1065 BOSE-1066"]]],[2,"sách hướng dẫn ôn luyện thi đánh giá năng lực spt - đhsp hà nội, luyện thi tsa toán, văn, anh - 2h books","[ bộ 3 cuốn ]",[["","8935220690422 8935220690439 8935220690446"]]],[5,"sách tuổi thơ dữ dội, tuổi thơ giữ dội, tuổi thơ giữ dội tập 1, tuổi thơ giữ dội tập 2, combo 2 tập","[combo 2 tập]",[["","8935244827972 8935244827989"]]],[2,"combo 5 vở chép nhạc, tập chép nhạc, giấy khuông nhạc sẵn đủ kích cỡ - 2h books","set 5 vở,[ 36 trang blue ]",[["","8935095632671*5"]]],[2,"sách - combo 12 cuốn trái cây đại chiến zombie - thế giới khủng long (trọn bộ) - 2h books","",[["","8935095631643 8935095631650 8935095631667 8935095631674 8935095631681 8935095631728 8935095632473 8935095632480 8935095632497 8935095632503 8935095632510 8935095632619"]]],[5,"sách tini và các bạn, sách truyện ehon cho bé, truyện tranh thiếu nhi","[tập bay + khóc nhè]",[["","8935095618477 8935095618545"]]],[2,"sách pháp y tần minh - ngón tay thứ mười một, lời tố cáo lặng thầm, sách trinh thám giải phẫu - 2h books","[ combo 2 cuốn ]",[["","8935095635702 8935095635719"]]],[0,"sách tổng ôn toán học 2 tập - nền tảng toán học (moon) lk","[ combo 3c ]",[["","9786044091211 9786044096865 9786044096872"]]],[5,"sách plants vs zombies hỏi đáp khoa học: động vật lưỡng cư, sinh tồn nơi hoang dã, tặng thẻ bài","[sinh tồn+lưỡng cư]",[["","8935095635177 8935095635184"]]],[2,"combo giải thích ngữ pháp và ngữ pháp tiếng anh, bộ đôi cho người mất gốc, học tiếng anh căn bản hasa","[ bộ 2 cuốn ]",[["2026-11-01","8794064800561 8794064801551"]]],[1,"combo sách chuyên đề bồi dưỡng học sinh giỏi môn toán trung học cơ sở, đại số và hình học - 2h books","[ bộ 2 quyển ]",[["","8935220689136 8935220689143"]]],[5,"sách tổng ôn toán học 2 tập - nền tảng toán học (moon) lk","[ combo 3c ]",[["","9786044091211 9786044096865 9786044096872"]]],[2,"combo không gia đình + trong gia đình, tác giả hector malot, tái bản mới nhất - 2h books","tb 2025",[["","8935095634811 8935095635030"]]],[2,"dịch vụ gói quà + kèm thiệp tặng bạn hiền, chỉ áp dụng khi mua kèm sản phẩm tại shop","","Dịch vụ gói quà"],[5,"sách tini và các bạn, sách truyện ehon cho bé, truyện tranh thiếu nhi","[cứu bạn + bày tiệc]",[["","8935095618484 8935095618491"]]],[5,"sách tini và các bạn, sách truyện ehon cho bé, truyện tranh thiếu nhi","[cắm hoa + đã lớn]",[["","8935095618521 8935095618538"]]],[0,"sách tổng ôn từ vựng - ngữ pháp tiếng anh (moon) lk","[combo từ vựng]",[["","9786044046532 9786044046549"]]],[1,"sách - piano cổ điển - tuyển tập tác phẩm piano cổ điển lãng mạn (83 tác phẩm nổi tiếng)","{ combo 2 tập }",[["","8935095633487 8935095633494"]]],[2,"sách trái cây đại chiến zombie hỏi đáp khoa học, tặng thẻ bài vui nhộn cho bé pvz - 2h books","[ bộ 5 cuốn ]",[["","8935095635177 8935095635184 8935095635191 8935095635221 8935095635238"]]],[5,"sách trọn bộ 12 cuốn plant vs zombie, thế giới khủng long, truyện tranh cho bé, phát triển nhận thức","",[["","8935095631643 8935095631650 8935095631667 8935095631674 8935095631681 8935095631728 8935095632473 8935095632480 8935095632497 8935095632503 8935095632510 8935095632619"]]],[2,"sách câu đố bí ẩn plants vs zombies, câu hỏi vì sao khám phá về địa lý, vũ trụ, động thực vật","[ bộ 5 cuốn ]",[["","8935095630028 8935095630035 8935095630042 8935095630059 8935095630066"]]],[5,"sách tini và các bạn, sách truyện ehon cho bé, truyện tranh thiếu nhi","[mơ mộng + viết văn]",[["","8935095618507 8935095618514"]]],[2,"dây nhảy thể dục cao cấp cho bé đếm số tự động, dây nhảy trẻ em lõi bông có chỉnh độ dài deli sports","[combo 2c cam+x.lá]",[["","F4111-CA-01 F4111-XL-01"]]],[1,"combo sách giáo trình kỹ thuật lập trình c căn bản và nâng cao và giáo trình c++","combo 2 cuốn",[["","8935095633166 8935095633340"]]],[1,"bộ sách học đệm piano cơ bản kèm file audio (tái bản 2020) - 2h books hcm","[combo 3 tập]",[["","8935095629534 8935095634767 8935095634774"]]],[1,"combo chinh phục đề thi vào lớp 6 trường thcs chất lượng cao môn toán - anh - tiếng việt, megabook","[ bộ 3 cuốn ]",[["","8936110986700 8936110986755 8936214273997"]]],[0,"bút highlight 6 màu pastel, mực ra đều, đánh dấu ghi chú nội dung, bút dạ quang, không mờ chữ viết, bossee","[6 màu],6 bút",[["","BOSE-1061 BOSE-1062 BOSE-1063 BOSE-1064 BOSE-1065 BOSE-1066"]]],[2,"sách trái cây đại chiến zombie hỏi đáp khoa học, tặng thẻ bài vui nhộn cho bé - 2h books","[ bộ 2 cuốn ]",[["","8935095635177 8935095635184"]]],[2,"sách truyện cổ tích việt nam, tuyển tập truyện cổ tích hay nhất, cây tre trăm đốt, sơn tinh thủy tinh...","[ bộ 3 tập ]",[["","8935095627653 8935095627660 8935095627677"]]],[2,"bút máy cao cấp deli, bút luyện viết chữ đẹp cho học sinh giáo viên khuyên dùng - vpp","combo 2 vỉ mực s643",[["","S643-XD-01*2"]]],[2,"sách plants vs zombies hỏi đáp khoa học, phát triển tư duy cho bé, tặng thẻ bài , pvz","[ bộ 5 cuốn ]",[["","8935095635177 8935095635184 8935095635191 8935095635221 8935095635238"]]],[2,"sách câu đố bí ẩn plants vs zombies, câu hỏi vì sao khám phá về địa lý, vũ trụ, động thực vật - 2hbooks","[ bộ 5 cuốn ]",[["","8935095630028 8935095630035 8935095630042 8935095630059 8935095630066"]]],[2,"truyện tranh trái cây đại chiến zombie – thế giới robot (trọn bộ 6 tập) pvz - 2h books","",[["","8935095629688 8935095629695 8935095629701 8935095629718 8935095629725 8935095629732"]]],[2,"sách yêu những điều không hoàn hảo, bước chậm lại, khi mọi điều - tuyển tập hae min - 2h books","combo 3c mới",[["","8935235243163 8935235243927 8935235249424"]]],[1,"tuyển tập thơ trần đăng khoa, góc sân và khoảng trời in màu, thơ cho thiếu nhi - 2h books hcm","combo 5 cuốn",[["","8935095634545 8935095634552 8935095634569 8935095634576 8935095634583"]]],[0,"sách tổng ôn toán học 2 tập - nền tảng toán học (moon) lk","[ combo 2 tổng ôn ]",[["","9786044096865 9786044096872"]]],[1,"sách - combo 3 cuốn 25 chuyên đề ngữ pháp tiếng anh trọng tâm (tập 1+2) + cẩm nang cấu trúc tiếng anh - 2h books store","",[["","8935095626632 8935095626649 8935095627752"]]],[0,"sách ôn tập thi tuyển sinh vào lớp 10 trường chuyên và trường chất lượng cao môn toán-văn-anh (đhsp)","[combo toán-văn-anh]",[["","8935220687873 8935220687880 8935220687910"]]],[5,"sách ôn tập thi tuyển sinh vào lớp 10 trường chuyên và trường chất lượng cao môn toán-văn-anh (đhsp)","[combo toán-văn-anh]",[["","8935220687873 8935220687880 8935220687910"]]],[1,"sách 25 chuyên đề ngữ pháp tiếng anh tập 1 và 2,tổng ôn ngữ pháp tiếng anh, tác giả cô trang anh - 2h books hcm","{combo 2 cuốn)",[["","8935095626632 8935095626649"]]],[5,"vở ôn tập hè dành cho học sinh lớp 1,2,3,4 - môn toán, tiếng việt, tiếng anh chương trình mới (dhsp) lk","[lớp 2],[combo 3 môn]",[["","8935220684940 8935220686456 8935220688528"]]],[2,"truyện tranh em học điều hay, phát triển tính cách tư duy trẻ, bộ 5 cuốn - 2hbooks","[ bộ 5 cuốn ]",[["","8935095631346 8935095631353 8935095631360 8935095631377 8935095631384"]]],[2,"sách trái cây đại chiến zombie hỏi đáp khoa học, tặng thẻ bài vui nhộn cho bé pvz - 2h books","[ bộ 2 cuốn ]",[["","8935095635177 8935095635184"]]],[5,"sách plants vs zombies hỏi đáp khoa học: động vật lưỡng cư, sinh tồn nơi hoang dã, tặng thẻ bài , pvz","[sinh tồn+lưỡng cư]",[["","8935095635177 8935095635184"]]],[2,"gọt bút chì tự động deli, chuốt bút chì tự động, gọt bút chì điện, có thể thay lõi vpp","[ 2 lưỡi thay thế ]",[["","68669-KM-01*2"]]],[2,"gọt chì điện deli chuốt bút chì tự động lưỡi dao sắc bén không gỉ, tặng sticker - vpp va304","[ 2 lưỡi thay thế ]",[["","68669-KM-01*2"]]],[5,"giấy gói quà kèm thiệp tặng bạn bè, người thân","","Dịch vụ gói quà"],[2,"bộ sách nhật ký chú bé nhút nhát, truyện tranh thiếu nhi hài hước cho trẻ từ 8-15 tuổi - 2h books","[ngoại truyện - 3t]",[["","8938537634035 9786044054308 9786044077291"]]],[2,"vở ôn tập hè 3 môn dành cho các bé chuẩn bị lên lớp 2 - toán, tiếng việt, tiếng anh chương trình mới (dhsp) lk","[combo 3 cuốn]",[["","8935220684988 8935220685015 8935220688511"]]],[2,"bút máy học sinh luyện chữ đẹp – bút máy viết trơn mượt, êm tay hỗ trợ luyện chữ cho học sinh, bossee","combo 4 bút (4 màu)",[["","BOSE-1017 BOSE-1018 BOSE-1019 BOSE-1020"]]],[5,"vở ôn tập hè dành cho học sinh lớp 1,2,3,4 - môn toán, tiếng việt, tiếng anh chương trình mới (dhsp) lk","[lớp 1],[combo 3 môn]",[["","8935220684988 8935220685015 8935220688511"]]],[0,"sách tự học phát âm tiếng anh - nền tảng cho kỹ năng đọc, nghe nói 99k (moon) lk","[combo 2 cuốn]",[["","9786043148947 9786043978193"]]],[2,"sách combo tổng ôn ngữ pháp tiếng anh, tổng ôn từ vựng - 2h books moon","[hết hàng]",[["","9786044046532 9786044046549"]]],[2,"sách trọn bộ 2 tập hòn đảo bí mật - 2h books","[bộ 2 tập]",[["","8935212364706 8935212366151"]]],[2,"sách tổng ôn toán 9 tái bản mới nhất tập 1 và 2, sách toán 9 ôn thi vào 10 - 2h books moon","[ combo 2t - hết ]",[["","9786044096063 9786320002917"]]],[2,"sách 25 chuyên đề ngữ pháp tiếng anh tập 1 và 2, tác giả cô trang anh, tổng ôn ngữ pháp tiếng anh","[ bộ 2 tập cũ - hết",[["","8935095626632 8935095626649"]]],[2,"bút máy học sinh cao cấp deli, bút luyện viết chữ đẹp cố định phần tay nắm, kèm ống mực - vpp s952","combo 2 vỉ mực- s643",[["","S643-XD-01*2"]]],[5,"sách ehon chuột chiho lên thành phố, truyên tranh cho bé, giáo dục nhân cách, thư giãn, giải trí","{combo 3 tập}",[["","8935095620807 8935095620814 8935095620821"]]]].map(x=>[KHO_SHOP[x[0]]+'|'+x[1]+'|'+x[2],x[3]]));
+ const tach=t=>t.split(' ').map(x=>{const [m,q]=x.split('*');return[m,Number(q)||1];});
  const one=list=>list&&list.length&&new Set(list.map(g=>g.sig)).size===1?list[0].parts:null;
  // Một dòng hàng trong đơn → các mã Salework cấu thành. Không chắc thì trả lý do, không đoán.
- function resolve(cat,shop,line,name){
+ function resolve(cat,shop,line,name,day){
+  if(low(line[0])||low(line[1]))return tra(cat,shop,line,name);
+  const k=KHO.get(shopKey(shop)+'|'+low(name)+'|'+low(line[3]));if(typeof k==='string')return{parts:[['GOI-QUA',1]],nhan:k}; // vốn 1 lần gói lấy từ dòng GOI-QUA trong SKU Tổng, không ghi giá vào mã trang
+  const cu=k&&k.find(x=>x[0]&&String(day||'').slice(0,10)<x[0]);if(cu&&day)return{parts:tach(cu[1])};
+  const r=tra(cat,shop,line,name),sau=k&&k.find(x=>!x[0]);return r.parts||!sau?r:{parts:tach(sau[1])};
+ }
+ function tra(cat,shop,line,name){
   const s=shopKey(shop),v=low(line[3]),n=low(name),code=low(line[0])||low(line[1]);
   if(!low(line[0])&&v){const p=one((cat.byName.get(s+'|'+n)||[]).filter(g=>g.vari===v));if(p)return{parts:p};} // đơn chỉ có SKU cha: xét đúng phân loại trước để không mất hệ số combo
   if(code){
@@ -31018,7 +31031,7 @@ const DonLai=(function(){
    const p=one(cat.anySku.get(code));if(p)return{parts:p};
   }
   const list=cat.byName.get(s+'|'+n);
-  if(list){const byV=list.filter(g=>g.vari===v),p=one(byV)||(byV.length?null:v?null:one(list));if(p)return{parts:p};}
+  if(list){let byV=list.filter(g=>g.vari===v);if(!byV.length&&v)byV=list.filter(g=>vk(g.vari)===vk(v));const p=one(byV)||(byV.length?null:v?null:one(list));if(p)return{parts:p};}
   return{why:code?'Không có trong MAP SW và SKU Tổng':'Đơn không có mã SKU, tra theo tên chưa ra'};
  }
  function unitCost(cat,parts){let c=0;const miss=[];for(const [l,q]of parts){const x=cat.sku.get(low(l));if(!x||x.cost==null)miss.push(l);else c+=x.cost*q;}return miss.length?{miss}:{c};}
@@ -31058,22 +31071,24 @@ const DonLai=(function(){
  const blank=()=>({orders:0,done:0,cancel:0,open:0,units:0,rev:0,cancelVal:0,retOrders:0,retUnits:0,retVal:0,
   paidN:0,wallet:0,walletRet:0,cost:0,cancelNet:0,cancelN:0,lostCost:0,adsBack:0,unpaidN:0,unpaidVal:0,noCostN:0,noCostWallet:0,noCostVal:0,lossN:0,lossSum:0});
  function add(a,b){for(const k in b)a[k]=(a[k]||0)+b[k];return a;}
- function analyze(d,cat,mon){
+ function analyze(d,cat,mon,map){
   const S=blank(),prod=new Map(),reasons=new Map(),fees=INC.map(()=>0),missing=new Map(),unpaid=[],loss=[];let feeN=0;
-  const P=(l)=>{const nm=d.names[l[2]]||'',code=norm(l[0])||norm(l[1]),k=(code?low(code):low(nm)+'|'+low(l[3]));let p=prod.get(k);if(!p)prod.set(k,p={code,name:nm,vari:norm(l[3]),sl:0,rev:0,huy:0,tra:0,lsl:0,wallet:0,cost:0});return p;};
+  const P=(l)=>{const nm=d.names[l[2]]||'',code=norm(l[0])||norm(l[1]),k=(code?low(code):low(nm)+'|'+low(l[3]));let p=prod.get(k);if(!p)prod.set(k,p={code,name:nm,vari:norm(l[3]),sl:0,rev:0,huy:0,tra:0,lsl:0,wallet:0,cost:0,bo:null});return p;};
+  const ten=cat||map,ghi=(l,day)=>{if(!ten||norm(l[0])||norm(l[1]))return;const p=P(l),x=resolve(ten,d.shop,l,d.names[l[2]]||'',day);if(x.nhan)p.nhan=x.nhan;if(!x.parts||x.nhan)return;const s=x.parts.map(q=>q[0]+(q[1]>1?' x'+q[1]:'')),k=[...s].sort().join('+');p.bo=p.bo||{};if(!p.bo[k]||p.bo[k].den<day)p.bo[k]={ma:s,den:day};};
   for(const o of d.orders){
    const st=norm(o[2]),lines=o[11],w=mon&&mon.wallet.get(o[0]),val=lines.reduce((s,l)=>s+l[6]*l[4],0),net=val-o[5]-o[6];
    S.orders++;
    if(st==='Đã hủy'){S.cancel++;S.cancelVal+=net;const r=reason(o[3]),q=reasons.get(r)||{n:0,val:0};q.n++;q.val+=net;reasons.set(r,q);lines.forEach(l=>P(l).huy+=l[4]);}
    else if(st==='Hoàn thành'){S.done++;S.rev+=net;let ru=0;lines.forEach(l=>{const p=P(l);p.sl+=l[4];p.tra+=l[5];p.rev+=l[6]*l[4]-(val?net<val?(val-net)*l[6]*l[4]/val:0:0);S.units+=l[4];ru+=l[5];S.retVal+=l[5]*l[6];});if(ru||lines.some(l=>/chấp thuận/i.test(l[9]))){S.retOrders++;S.retUnits+=ru;}}
    else S.open++;
+   if(st==='Đã hủy'||st==='Hoàn thành')lines.forEach(l=>ghi(l,norm(o[1]).slice(0,10)));
    if(!mon||!cat)continue;
    const inc=mon.inc.get(o[0]);if(inc&&st==='Hoàn thành'){feeN++;inc.forEach((x,i)=>fees[i]+=x);}
    if(st==='Đã hủy'&&!(w&&w.comp)){if(w){S.cancelN++;S.cancelNet+=w.sum;}continue;}
    if(st!=='Hoàn thành'&&st!=='Đã hủy')continue;
    const lost=st==='Đã hủy';                                   // đơn hủy nhưng được đền do mất hàng: hàng đã mất, tính cả giá vốn
    if(!w||!w.in){S.unpaidN++;S.unpaidVal+=net;unpaid.push([o[0],o[1],o[4],net,w?w.sum:0]);continue;} // chưa có dòng Doanh thu (chỉ có điều chỉnh, phí ship): tiền chính nằm ở kỳ khác, chưa kết luận lãi lỗ
-   let c=0,bad=false;const lc=lines.map(l=>{const q=lost?l[4]:Math.max(0,l[4]-l[5]);if(!q)return 0;const r=resolve(cat,d.shop,l,d.names[l[2]]||''),u=r.parts?unitCost(cat,r.parts):null;
+   let c=0,bad=false;const lc=lines.map(l=>{const q=lost?l[4]:Math.max(0,l[4]-l[5]);if(!q)return 0;const r=resolve(cat,d.shop,l,d.names[l[2]]||'',norm(o[1]).slice(0,10)),u=r.parts?unitCost(cat,r.parts):null;
     if(u&&u.c!=null){c+=u.c*q;return u.c*q;}
     bad=true;const code=norm(l[0])||norm(l[1]),k=low(code)||low(d.names[l[2]])+'|'+low(l[3]),m=missing.get(k)||{code,name:d.names[l[2]]||'',vari:norm(l[3]),why:u?'Chưa có giá vốn trong SKU Tổng: '+u.miss.join(', '):r.why,sl:0,val:0,orders:new Set()};m.sl+=q;m.val+=q*l[6];m.orders.add(o[0]);missing.set(k,m);return 0;});
    const back=inc?Math.abs(inc[19]):0,cash=w.sum+back;             // quảng cáo tự nạp trừ thẳng vào tiền đơn: cộng lại để không trừ ads 2 lần
@@ -31107,7 +31122,7 @@ const BaoCaoDon=(()=>{
  const ymAdd=(k,n)=>{const d=new Date(Date.UTC(Number(k.slice(0,4)),Number(k.slice(5))-1+n,1));return d.toISOString().slice(0,7);};
  const range=(a,b)=>{const o=[];for(let k=a;k<=b&&o.length<120;k=ymAdd(k,1))o.push(k);return o;};
  const authed=()=>{try{return sessionStorage.getItem('ketoan_authed')==='1';}catch{return false;}};
- let stale={cat:true,kq:true},token='',index=null,tab='tong',res=null,cat=null,kq=null,busy=false,starting=false,again=false,seq=0,q='',sort='lai',limit=30;
+ let stale={cat:true,ten:true,kq:true},token='',index=null,tab='tong',res=null,cat=null,ten=null,kq=null,busy=false,starting=false,again=false,seq=0,q='',sort='lai',limit=30;
 
  // ── Bộ nhớ trên máy: file đơn và file kế toán đã đọc thì lần sau không tải lại (khóa theo đúng phiên bản file) ──
  let dbp=null;
@@ -31154,6 +31169,12 @@ const BaoCaoDon=(()=>{
   head(s[0],{0:'Mã SKU',5:'Tên hàng hóa',6:'Ngành Hàng'},'SKU Tổng, tab SKU');if(!/giá vốn/i.test(String(s[0][11])))throw Error('SKU Tổng, tab SKU: cột L không còn là giá vốn, dừng để tránh tính sai.');
   if(!/salework/i.test(String(m[0][8]))||!/số lượng/i.test(String(m[0][9])))throw Error('SKU Tổng, tab MAP SW: cột I, J đã đổi, dừng để tránh tính sai.');
   cat=L.catalog(s.slice(1),m.slice(1));stale.cat=false;
+ }
+ async function loadTen(){ // chỉ mã hàng để ghép tên với mã từng cuốn, không đọc tab SKU (có giá vốn)
+  if(ten&&!stale.ten)return;status('Đang đọc bảng mã Salework…');
+  const [m]=await values(SKU_ID,["'MAP SW'!A1:J"]);
+  if(!/salework/i.test(String(m[0]?.[8]))||!/số lượng/i.test(String(m[0]?.[9])))throw Error('SKU Tổng, tab MAP SW: cột I, J đã đổi.');
+  ten=L.catalog([],m.slice(1));stale.ten=false;
  }
  async function loadKq(){
   if(kq&&!stale.kq)return;const out={};
@@ -31212,6 +31233,7 @@ const BaoCaoDon=(()=>{
    const s=sel(),ids=s.shop==='all'?SHOP.map(x=>x[0]):[s.shop],months=range(s.from,s.to),out=[],skip=[],empty=[],bad=[];let full=authed(),err='',files=[],n=0;
    // Phần lãi lỗi nguồn thì báo riêng, các tab doanh thu, sản phẩm, hủy vẫn xem được
    if(full)try{await loadCatalog();await loadKq();files=await ktFiles(s.from,s.to);}catch(e){if(!token)throw e;full=false;err=e.message;}
+   let maErr='';if(!full)try{await loadTen();}catch(e){if(!token)throw e;maErr=e.message;}
    const total=ids.length*months.length;
    for(const id of ids){
     if(me!==seq)return;
@@ -31222,11 +31244,11 @@ const BaoCaoDon=(()=>{
      if(me!==seq)return;n++;const ix=index.shops[id]?.[ym];if(!ix){skip.push([name,ym]);continue;}if(!ix.orders){empty.push([name,ym]);continue;}
      status('Đang đọc đơn '+name+', '+mon(ym).toLowerCase()+' ('+n+'/'+total+')…');
      const d=await orders(id,ym);if(!d){skip.push([name,ym]);continue;}
-     const cover=full?covered(fl,ym):'',a=L.analyze(d,full?cat:null,cover==='none'?null:m);a.cover=cover;a.open=ix.open;a.at=ix.at;out.push(a);await sleep(0);
+     const cover=full?covered(fl,ym):'',a=L.analyze(d,full?cat:null,cover==='none'?null:m,ten||L.catalog([],[]));a.cover=cover;a.open=ix.open;a.at=ix.at;out.push(a);await sleep(0);
     }
    }
    if(me!==seq)return;
-   res={list:out,skip,empty,ids,months,full,err,bad,sel:s};limit=30;
+   res={list:out,skip,empty,ids,months,full,err,bad,maErr,sel:s};limit=30;
    status(out.length?'Đang xem: '+(s.shop==='all'?'Tất cả 6 shop':SHOP.find(x=>x[0]===s.shop)[1])+', '+mon(s.from).toLowerCase()+(s.to!==s.from?' đến '+mon(s.to).toLowerCase():'')+'. Đã đọc '+out.length+' file tháng, '+num(out.reduce((a,x)=>a+x.S.orders,0))+' đơn, lúc '+new Date().toLocaleTimeString('vi-VN')+'.':'Chưa có đơn nào trong phần đã chọn. Dùng tiện ích Chrome, mục Tải Đơn Theo Tháng, để tải về trước.');
    draw();
   }catch(e){if(me===seq)status(e.message,true);console.warn(e);}
@@ -31247,7 +31269,7 @@ const BaoCaoDon=(()=>{
  }
  async function start(){
   if(starting||busy)return;starting=true;
-  try{status('Đang đọc danh sách tháng đã tải…');buttons();periods=null;stale={cat:true,kq:true};await loadIndex();
+  try{status('Đang đọc danh sách tháng đã tải…');buttons();periods=null;stale={cat:true,ten:true,kq:true};await loadIndex();
    const last=Object.values(index.shops).flatMap(m=>Object.keys(m).filter(k=>m[k].orders)).sort().pop();if(last&&!start.done){start.done=1;fill(last);}
    starting=false;await run();}catch(e){status(e.message,true);}finally{starting=false;buttons();}
  }
@@ -31263,9 +31285,13 @@ const BaoCaoDon=(()=>{
  const total=l=>l.reduce((s,a)=>L.add(s,a.S),L.blank());
  const byShop=()=>res.ids.map(id=>({id,name:SHOP.find(s=>s[0]===id)[1],list:res.list.filter(a=>a.shopId===id)})).filter(x=>x.list.length);
  const byMonth=()=>res.months.map(m=>({id:m,name:mon(m),list:res.list.filter(a=>a.month===m)})).filter(x=>x.list.length);
- function products(){const o=new Map();for(const a of res.list)for(const [k,p]of a.prod){const x=o.get(k);if(!x)o.set(k,{...p});else for(const f of['sl','rev','huy','tra','lsl','wallet','cost'])x[f]+=p[f];}return[...o.values()];}
+ function products(){const o=new Map();for(const a of res.list)for(const [k,p]of a.prod){const x=o.get(k);if(!x)o.set(k,{...p,bo:p.bo&&{...p.bo}});else{for(const f of['sl','rev','huy','tra','lsl','wallet','cost'])x[f]+=p[f];if(p.nhan)x.nhan=p.nhan;for(const b in p.bo||{}){x.bo=x.bo||{};if(!x.bo[b]||x.bo[b].den<p.bo[b].den)x.bo[b]=p.bo[b];}}}return[...o.values()];}
+ // Mã của dòng sản phẩm: mã trong đơn; đơn không có mã thì mã từng cuốn của combo (ấn bản bán gần nhất đứng trước)
+ const boMa=p=>Object.values(p.bo||{}).sort((a,b)=>a.den<b.den?1:-1).map(b=>b.ma);
+ const maCell=p=>p.code?esc(p.code):boMa(p).map((m,i)=>(i?'<span class="bcd-sub">Ấn bản trước:</span>':'')+m.map(x=>'<span class="bcd-ma">'+esc(x)+'</span>').join('')).join('')||esc(p.nhan||'Chưa gắn mã');
+ const maText=p=>p.code||boMa(p).map(m=>m.join(' + ')).join(' | trước đó: ')||p.nhan||'';
  const spCell=p=>esc(p.name)+(p.vari?'<span class="bcd-sub">'+esc(p.vari)+'</span>':'');
- const found=l=>{const k=L.shopKey(q);return k?l.filter(p=>L.shopKey(p.code+' '+p.name+' '+p.vari).includes(k)):l;};
+ const found=l=>{const k=L.shopKey(q);return k?l.filter(p=>L.shopKey(maText(p)+' '+p.name+' '+p.vari).includes(k)):l;};
  const more=l=>l.length>limit?'<p><button type="button" class="bcd-btn" data-more="1">Xem thêm (còn '+num(l.length-limit)+')</button></p>':'';
  const search='<div class="bcd-tools"><input type="search" id="bcd-q" placeholder="Tìm tên hoặc mã sản phẩm" aria-label="Tìm sản phẩm">';
 
@@ -31276,15 +31302,15 @@ const BaoCaoDon=(()=>{
  }
  function vSp(){
   const all=products().filter(p=>p.sl>0).sort((a,b)=>b.rev-a.rev),l=found(all),rev=all.reduce((s,p)=>s+p.rev,0);
-  return h3('Sản phẩm bán được',num(all.length)+' phân loại, xếp theo doanh thu đơn hoàn thành.')+search+'</div>'+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng bán','n'],['Doanh thu','n',1.2],['Tỷ trọng','n'],['Khách trả lại','n']],l.slice(0,limit).map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.sl),vnd(p.rev),pct(p.rev,rev),num(p.tra)]))+more(l);
+  return h3('Sản phẩm bán được',num(all.length)+' phân loại, xếp theo doanh thu đơn hoàn thành.')+search+'</div>'+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng bán','n'],['Doanh thu','n',1.2],['Tỷ trọng','n'],['Khách trả lại','n']],l.slice(0,limit).map(p=>[maCell(p),spCell(p),num(p.sl),vnd(p.rev),pct(p.rev,rev),num(p.tra)]))+more(l);
  }
  function vHuy(){
   const S=total(res.list),r=new Map();for(const a of res.list)for(const [k,v]of a.reasons){const x=r.get(k)||{n:0,val:0};x.n+=v.n;x.val+=v.val;r.set(k,x);}
   const ps=products(),h=ps.filter(p=>p.huy>0).sort((a,b)=>b.huy-a.huy).slice(0,20),t=ps.filter(p=>p.tra>0).sort((a,b)=>b.tra-a.tra).slice(0,20);
   return kpis([['Đơn hủy',num(S.cancel),pct(S.cancel,S.orders)+' số đơn đặt'],['Giá trị đơn hủy',vnd(S.cancelVal),'Tiền hàng khách đã đặt'],['Đơn trả hàng',num(S.retOrders),pct(S.retOrders,S.done)+' đơn hoàn thành'],['Giá trị hàng trả',vnd(S.retVal),num(S.retUnits)+' sản phẩm']])+
    h3('Lý do hủy')+table([['Lý do','',3],['Số đơn','n'],['Tỷ trọng','n'],['Giá trị','n',1.3]],[...r].sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>[esc(k),num(v.n),pct(v.n,S.cancel),vnd(v.val)]))+
-   h3('20 sản phẩm bị hủy nhiều nhất')+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng hủy','n'],['Số lượng bán','n'],['Hủy trên tổng đặt','n']],h.map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.huy),num(p.sl),pct(p.huy,p.huy+p.sl)]))+
-   h3('20 sản phẩm bị trả nhiều nhất')+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng trả','n'],['Số lượng bán','n'],['Tỷ lệ trả','n']],t.map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.tra),num(p.sl),pct(p.tra,p.sl)]));
+   h3('20 sản phẩm bị hủy nhiều nhất')+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng hủy','n'],['Số lượng bán','n'],['Hủy trên tổng đặt','n']],h.map(p=>[maCell(p),spCell(p),num(p.huy),num(p.sl),pct(p.huy,p.huy+p.sl)]))+
+   h3('20 sản phẩm bị trả nhiều nhất')+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng trả','n'],['Số lượng bán','n'],['Tỷ lệ trả','n']],t.map(p=>[maCell(p),spCell(p),num(p.tra),num(p.sl),pct(p.tra,p.sl)]));
  }
  const F=Object.fromEntries(L.INC.map((k,i)=>[k,i]));
  function feeSum(l){const f=L.INC.map(()=>0);let n=0;for(const a of l){a.fees.forEach((x,i)=>f[i]+=x);n+=a.feeN;}const g=(...k)=>k.reduce((s,x)=>s+f[F[x]],0);
@@ -31325,7 +31351,7 @@ const BaoCaoDon=(()=>{
    h3('Theo shop',kqGap.length?'Tổng ads lấy từ KQKD của Salework. Dữ liệu ads từng shop còn thiếu ngày, phần chênh để ở dòng riêng.':'')+table([['Shop','',1.4],['Tiền về ví','n',1.2],['Giá vốn','n',1.2],['Lãi trước ads','n',1.2],['Ads','n'],['Lãi thực','n',1.2]],shopRows)+
    (res.months.length>1?h3('Theo tháng','Tính theo tháng khách đặt đơn.')+table([['Tháng','',1.2],['Tiền về ví','n',1.2],['Giá vốn','n',1.2],['Lãi trước ads','n',1.2],['Ads','n'],['Lãi thực','n',1.2]],byMonth().map(x=>{const s=total(x.list),b=L.gross(s),d=A.month[x.id];return allNone(x.list)?[esc(x.name),...Array(5).fill('Chưa có')]:[esc(x.name),vnd(s.wallet),vnd(s.cost),money(b),d?vnd(d):'Chưa có',d&&!A.noM[x.id]?money(b-d):'—'];})):'')+
    h3('Lãi theo sản phẩm','Lãi trước quảng cáo. Tiền về của đơn nhiều món được chia theo giá trị từng món.')+search+'<select id="bcd-sort" aria-label="Sắp xếp"><option value="lai">Lãi nhiều nhất</option><option value="lo">Lỗ nhiều nhất</option><option value="bien">Biên lãi thấp nhất</option></select></div>'+
-   table([['Mã SKU','',1.35],['Sản phẩm','',2.2],['Số lượng','n',.8],['Tiền về ví','n',1.1],['Giá vốn','n',1.1],['Lãi','n',1.1],['Biên lãi','n',.8]],pl.slice(0,limit).map(p=>[esc(p.code||'Chưa gắn mã'),spCell(p),num(p.lsl),vnd(p.wallet),vnd(p.cost),money(p.wallet-p.cost),p.wallet>0?pct(p.wallet-p.cost,p.wallet):'—']))+more(pl)+
+   table([['Mã SKU','',1.35],['Sản phẩm','',2.2],['Số lượng','n',.8],['Tiền về ví','n',1.1],['Giá vốn','n',1.1],['Lãi','n',1.1],['Biên lãi','n',.8]],pl.slice(0,limit).map(p=>[maCell(p),spCell(p),num(p.lsl),vnd(p.wallet),vnd(p.cost),money(p.wallet-p.cost),p.wallet>0?pct(p.wallet-p.cost,p.wallet):'—']))+more(pl)+
    h3('Đơn bị lỗ',num(S.lossN)+' đơn, tổng lỗ '+vnd(S.lossSum)+'. Hiện 30 đơn lỗ nhiều nhất, file Excel có đủ.')+table([['Mã đơn','',1.2],['Shop'],['Hàng','',1.8],['Tiền về ví','n'],['Giá vốn','n'],['Lỗ','n']],loss.slice(0,30).map(x=>[esc(x[1]),esc(x[0]),esc(x[7]),money(x[4]),vnd(x[5]),money(x[6])]))+
    h3('Mã thiếu giá vốn',ml.length?'Bổ sung giá hoặc liên kết mã trong SKU Tổng rồi xem lại, các đơn này sẽ tự được tính.':'')+(ml.length?table([['Mã SKU','',1.35],['Sản phẩm','',2],['Lý do','',1.7],['Số lượng','n',.8],['Tiền hàng','n']],ml.map(m=>[esc(m.code||'Không có mã'),spCell(m),esc(m.why),num(m.sl),vnd(m.val)])):'<p class="bcd-note">Không có mã nào thiếu.</p>')+
    (un.length?h3('Đơn hoàn thành chưa thấy tiền về ví',num(un.length)+' đơn'+(un.some(u=>u[5])?', trong đó đã có khoản trừ '+vnd(un.reduce((s,u)=>s+u[5],0))+' chưa đưa vào lãi':'')+'. Hiện 30 đơn, file Excel có đủ.')+table([['Mã đơn'],['Shop'],['Ngày đặt','n'],['Ngày hoàn thành','n'],['Tiền hàng','n']],un.slice(0,30).map(u=>[esc(u[1]),esc(u[0]),esc(u[2]),esc(u[3]),vnd(u[4])])):'')+
@@ -31340,7 +31366,7 @@ const BaoCaoDon=(()=>{
   if(!res.list.length){o.innerHTML='';return;}
   if(need&&!res.full){if(res.err)o.innerHTML='<div class="bcd-warn">Chưa tính được phần này: '+esc(res.err)+'</div>';else{o.innerHTML='';run();}return;}
   const sk={};for(const [n,m]of res.skip)(sk[n]=sk[n]||[]).push(Number(m.slice(5))+'/'+m.slice(0,4));const open=res.list.reduce((s,a)=>s+a.S.open,0);
-  o.innerHTML=(res.skip.length?'<div class="bcd-warn">Chưa tải đơn: '+esc(Object.entries(sk).map(([n,m])=>n+' (tháng '+m.join(', ')+')').join('; '))+'.</div>':'')+(open?'<div class="bcd-warn">'+num(open)+' đơn chưa hoàn thành lúc tải. Tải lại các tháng gần đây bằng tiện ích để cập nhật trạng thái.</div>':'')+{tong:vTong,sp:vSp,huy:vHuy,phi:vPhi,lai:vLai}[tab]();
+  o.innerHTML=(res.skip.length?'<div class="bcd-warn">Chưa tải đơn: '+esc(Object.entries(sk).map(([n,m])=>n+' (tháng '+m.join(', ')+')').join('; '))+'.</div>':'')+(open?'<div class="bcd-warn">'+num(open)+' đơn chưa hoàn thành lúc tải. Tải lại các tháng gần đây bằng tiện ích để cập nhật trạng thái.</div>':'')+(res.maErr&&(tab==='sp'||tab==='huy')?'<div class="bcd-warn">Chưa đọc được bảng mã Salework nên một số combo chưa hiện mã từng cuốn: '+esc(res.maErr)+'</div>':'')+{tong:vTong,sp:vSp,huy:vHuy,phi:vPhi,lai:vLai}[tab]();
   const i=$('bcd-q');if(i){i.value=q;i.oninput=()=>{clearTimeout(i.t);i.t=setTimeout(()=>{q=i.value;limit=30;const y=scrollY;draw();const j=$('bcd-q');j.focus();j.setSelectionRange(q.length,q.length);scrollTo(0,y);},300);};}
   const s=$('bcd-sort');if(s){s.value=sort;s.onchange=()=>{sort=s.value;limit=30;draw();};}
   o.querySelectorAll('[data-more]').forEach(b=>b.onclick=()=>{limit+=50;draw();});
@@ -31349,7 +31375,7 @@ const BaoCaoDon=(()=>{
   const wb=XLSX.utils.book_new(),put=(n,rows)=>rows.length&&XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),n),R=Math.round,open=authed()&&res.full;
   put('Shop theo thang',res.list.map(a=>{const S=a.S,o={'Shop':a.shop,'Tháng':a.month,'Đơn đặt':S.orders,'Hoàn thành':S.done,'Hủy':S.cancel,'Chưa xong':S.open,'Sản phẩm bán':S.units,'Doanh thu':R(S.rev),'Giá trị đơn hủy':R(S.cancelVal),'Đơn trả hàng':S.retOrders,'Giá trị hàng trả':R(S.retVal)};
    if(open&&a.cover==='none')o['Kỳ kế toán']='Chưa có';else if(open){const A=ads(a.month,[a.shopId]),d=A.by[a.shopId];Object.assign(o,{'Tiền về ví':R(S.wallet),'Giá vốn':R(S.cost),'Mất ở đơn hủy':R(S.cancelNet-S.lostCost),'Lãi trước ads':R(L.gross(S)),'Ads gồm VAT':d==null?'Chưa có':R(d),'Lãi thực':d==null?'':R(L.gross(S)-d),'Đơn thiếu giá vốn':S.noCostN,'Đơn chưa thấy tiền về':S.unpaidN,'Kỳ kế toán':a.cover==='full'?'Đủ':'Còn thiếu ngày','Ghi chú ads':A.gaps.join(', ')});}return o;}).concat(open&&Math.abs(adsAll().rest)>=1000?[{'Shop':'Ads chưa chia được theo shop','Ads gồm VAT':R(adsAll().rest),'Lãi thực':-R(adsAll().rest)}]:[]));
-  put('San pham',products().sort((a,b)=>b.rev-a.rev).map(p=>({'Mã SKU':p.code,'Sản phẩm':p.name,'Phân loại':p.vari,'Số lượng bán':p.sl,'Doanh thu':R(p.rev),'Số lượng hủy':p.huy,'Số lượng trả':p.tra,...(open?{'SL tính lãi':p.lsl,'Tiền về ví':R(p.wallet),'Giá vốn':R(p.cost),'Lãi trước ads':R(p.wallet-p.cost)}:{})})));
+  put('San pham',products().sort((a,b)=>b.rev-a.rev).map(p=>({'Mã SKU':maText(p),'Sản phẩm':p.name,'Phân loại':p.vari,'Số lượng bán':p.sl,'Doanh thu':R(p.rev),'Số lượng hủy':p.huy,'Số lượng trả':p.tra,...(open?{'SL tính lãi':p.lsl,'Tiền về ví':R(p.wallet),'Giá vốn':R(p.cost),'Lãi trước ads':R(p.wallet-p.cost)}:{})})));
   if(open){put('Don lo',res.list.flatMap(a=>a.loss.map(x=>({'Shop':a.shop,'Mã đơn':x[0],'Ngày đặt':x[1],'Hàng':x[6],'Tiền hàng':R(x[2]),'Tiền về ví':R(x[3]),'Giá vốn':R(x[4]),'Lãi':R(x[5])}))));
    put('Ma thieu gia von',res.list.flatMap(a=>[...a.missing.values()].map(m=>({'Shop':a.shop,'Tháng':a.month,'Mã SKU':m.code,'Sản phẩm':m.name,'Phân loại':m.vari,'Lý do':m.why,'Số lượng':m.sl,'Tiền hàng':R(m.val),'Số đơn':m.orders.size}))));
    put('Don chua ve tien',res.list.flatMap(a=>a.unpaid.map(u=>({'Shop':a.shop,'Mã đơn':u[0],'Ngày đặt':u[1],'Ngày hoàn thành':u[2],'Tiền hàng':R(u[3])}))));}
