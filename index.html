@@ -31073,13 +31073,13 @@ const DonLai=(function(){
  function add(a,b){for(const k in b)a[k]=(a[k]||0)+b[k];return a;}
  function analyze(d,cat,mon,map){
   const S=blank(),prod=new Map(),reasons=new Map(),fees=INC.map(()=>0),missing=new Map(),unpaid=[],loss=[];let feeN=0;
-  const P=(l)=>{const nm=d.names[l[2]]||'',code=norm(l[0])||norm(l[1]),k=(code?low(code):low(nm)+'|'+low(l[3]));let p=prod.get(k);if(!p)prod.set(k,p={code,name:nm,vari:norm(l[3]),sl:0,rev:0,huy:0,tra:0,lsl:0,wallet:0,cost:0,bo:null});return p;};
+  const P=(l)=>{const nm=d.names[l[2]]||'',code=norm(l[0])||norm(l[1]),k=(code?low(code):low(nm)+'|'+low(l[3]));let p=prod.get(k);if(!p)prod.set(k,p={code,name:nm,vari:norm(l[3]),sl:0,rev:0,huy:0,tra:0,traVal:0,lsl:0,wallet:0,cost:0,bo:null});return p;};
   const ten=cat||map,ghi=(l,day)=>{if(!ten||norm(l[0])||norm(l[1]))return;const p=P(l),x=resolve(ten,d.shop,l,d.names[l[2]]||'',day);if(x.nhan)p.nhan=x.nhan;if(!x.parts||x.nhan)return;const s=x.parts.map(q=>q[0]+(q[1]>1?' x'+q[1]:'')),k=[...s].sort().join('+');p.bo=p.bo||{};if(!p.bo[k]||p.bo[k].den<day)p.bo[k]={ma:s,den:day};};
   for(const o of d.orders){
    const st=norm(o[2]),lines=o[11],w=mon&&mon.wallet.get(o[0]),val=lines.reduce((s,l)=>s+l[6]*l[4],0),net=val-o[5]-o[6];
    S.orders++;
    if(st==='Đã hủy'){S.cancel++;S.cancelVal+=net;const r=reason(o[3]),q=reasons.get(r)||{n:0,val:0};q.n++;q.val+=net;reasons.set(r,q);lines.forEach(l=>P(l).huy+=l[4]);}
-   else if(st==='Hoàn thành'){S.done++;S.rev+=net;let ru=0;lines.forEach(l=>{const p=P(l);p.sl+=l[4];p.tra+=l[5];p.rev+=l[6]*l[4]-(val?net<val?(val-net)*l[6]*l[4]/val:0:0);S.units+=l[4];ru+=l[5];S.retVal+=l[5]*l[6];});if(ru||lines.some(l=>/chấp thuận/i.test(l[9]))){S.retOrders++;S.retUnits+=ru;}}
+   else if(st==='Hoàn thành'){S.done++;S.rev+=net;const gt=val?net/val:0;let ru=0;lines.forEach(l=>{const p=P(l),tv=l[5]*l[6]*gt;p.sl+=l[4];p.tra+=l[5];p.traVal+=tv;p.rev+=l[6]*l[4]-(val?net<val?(val-net)*l[6]*l[4]/val:0:0);S.units+=l[4];ru+=l[5];S.retVal+=tv;});if(ru||lines.some(l=>/chấp thuận/i.test(l[9]))){S.retOrders++;S.retUnits+=ru;}}
    else S.open++;
    if(st==='Đã hủy'||st==='Hoàn thành')lines.forEach(l=>ghi(l,norm(o[1]).slice(0,10)));
    if(!mon||!cat)continue;
@@ -31102,17 +31102,19 @@ const DonLai=(function(){
   loss.sort((a,b)=>a[5]-b[5]);
   return{shop:d.shop,shopId:d.shopId,month:d.month,S,prod,reasons,fees,feeN,missing,unpaid,loss};
  }
+ // Doanh thu = tiền hàng đơn hoàn thành − hàng khách trả (Shopee vẫn ghi "Hoàn thành" cho đơn đã trả hàng). Dùng cho cả tổng (S) lẫn từng sản phẩm (p).
+ const doanhThu=x=>{const v=x.rev-(x.retVal??x.traVal);return Math.abs(v)<.5?0:v;};
  // Lãi trước ads của các đơn đã đủ tiền về và giá vốn, gồm cả tiền mất ở đơn hủy / giao thất bại
  const gross=S=>S.wallet-S.cost+S.cancelNet-S.lostCost;
  // Kỳ kế toán "Kỳ 01-11 đến 22-12-2026", "Kỳ 15-12-2025 đến 20-01-2026"
  function period(name){const m=/^Kỳ (\d{2})-(\d{2})(?:-(\d{4}))? đến (\d{2})-(\d{2})-(\d{4})$/.exec(norm(name));if(!m)return null;return{from:(m[3]||m[6])+'-'+m[2]+'-'+m[1],to:m[6]+'-'+m[5]+'-'+m[4]};}
- return{norm,low,cost,shopKey,catalog,resolve,unitCost,walletRows,incomeCols,incomeRows,money,analyze,add,blank,gross,period,INC,codeOf,reason};
+ return{norm,low,cost,shopKey,catalog,resolve,unitCost,walletRows,incomeCols,incomeRows,money,analyze,add,blank,gross,doanhThu,period,INC,codeOf,reason};
 })();
 
 const BaoCaoDon=(()=>{
  const ROOT='1XaajZ12wsnXJSJ1xOLe7eIENeb0rDACz',KT_ROOT='19JxC7Bv8CUk5-cp1LmKDczoZ5uBQvSR1',SKU_ID='1HyHUk8zI3ZnjaR8SZefTls6jKI0m08e8NQk0aST1Bz8',SW_ID='1-nTNpl2AWPctty54ne5NgmnMhOC1TerST5YIyeDBeYQ';
  // [shopId, tên, khóa shop trong dữ liệu ADS]
- const SHOP=[['1624586997','2H Home Living','2hhome'],['1330480487','Hoạ Cụ 2H','hoacu'],['1289235612','Nhà Sách 2HBooks','2hbooks2'],['1096078460','2H Books','2hbooks'],['1092895286','2H Books Store','2hhcm'],['371873832','Huy Hoàng Bookstore','huyhoanh']];
+ const SHOP=[['1624586997','2H Home Living','2hhome'],['1330480487','Hoạ Cụ 2H','hoacu'],['1289235612','Nhà Sách 2HBooks','2hbooks'],['1096078460','2H Books','2hbooks2'],['1092895286','2H Books Store','2hhcm'],['371873832','Huy Hoàng Bookstore','huyhoanh']];
  const TABS=[['tong','Doanh thu và đơn'],['sp','Sản phẩm bán'],['huy','Hủy và trả hàng'],['phi','Phí sàn'],['lai','Lãi thực']];
  const $=id=>document.getElementById(id),L=DonLai;
  const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -31285,7 +31287,7 @@ const BaoCaoDon=(()=>{
  const total=l=>l.reduce((s,a)=>L.add(s,a.S),L.blank());
  const byShop=()=>res.ids.map(id=>({id,name:SHOP.find(s=>s[0]===id)[1],list:res.list.filter(a=>a.shopId===id)})).filter(x=>x.list.length);
  const byMonth=()=>res.months.map(m=>({id:m,name:mon(m),list:res.list.filter(a=>a.month===m)})).filter(x=>x.list.length);
- function products(){const o=new Map();for(const a of res.list)for(const [k,p]of a.prod){const x=o.get(k);if(!x)o.set(k,{...p,bo:p.bo&&{...p.bo}});else{for(const f of['sl','rev','huy','tra','lsl','wallet','cost'])x[f]+=p[f];if(p.nhan)x.nhan=p.nhan;for(const b in p.bo||{}){x.bo=x.bo||{};if(!x.bo[b]||x.bo[b].den<p.bo[b].den)x.bo[b]=p.bo[b];}}}return[...o.values()];}
+ function products(){const o=new Map();for(const a of res.list)for(const [k,p]of a.prod){const x=o.get(k);if(!x)o.set(k,{...p,bo:p.bo&&{...p.bo}});else{for(const f of['sl','rev','huy','tra','traVal','lsl','wallet','cost'])x[f]+=p[f];if(p.nhan)x.nhan=p.nhan;for(const b in p.bo||{}){x.bo=x.bo||{};if(!x.bo[b]||x.bo[b].den<p.bo[b].den)x.bo[b]=p.bo[b];}}}return[...o.values()];}
  // Mã của dòng sản phẩm: mã trong đơn; đơn không có mã thì mã từng cuốn của combo (ấn bản bán gần nhất đứng trước)
  const boMa=p=>Object.values(p.bo||{}).sort((a,b)=>a.den<b.den?1:-1).map(b=>b.ma);
  const maCell=p=>p.code?esc(p.code):boMa(p).map((m,i)=>(i?'<span class="bcd-sub">Ấn bản trước:</span>':'')+m.map(x=>'<span class="bcd-ma">'+esc(x)+'</span>').join('')).join('')||esc(p.nhan||'Chưa gắn mã');
@@ -31296,13 +31298,14 @@ const BaoCaoDon=(()=>{
  const search='<div class="bcd-tools"><input type="search" id="bcd-q" placeholder="Tìm tên hoặc mã sản phẩm" aria-label="Tìm sản phẩm">';
 
  function vTong(){
-  const S=total(res.list),cols=k=>[[k,'',1.4],['Đơn đặt','n'],['Hoàn thành','n'],['Hủy','n'],['Tỷ lệ hủy','n'],['Doanh thu','n',1.4],['Trung bình 1 đơn','n']],row=(n,s)=>[esc(n),num(s.orders),num(s.done),num(s.cancel),pct(s.cancel,s.orders),vnd(s.rev),s.done?vnd(s.rev/s.done):'—'];
-  return kpis([['Doanh thu đơn hoàn thành',vnd(S.rev),'Giá bán trừ voucher của shop'],['Đơn đặt',num(S.orders),S.open?num(S.open)+' đơn chưa xong':'Tất cả đã xong'],['Đơn hoàn thành',num(S.done),num(S.units)+' sản phẩm'],['Tỷ lệ hủy',pct(S.cancel,S.orders),num(S.cancel)+' đơn']])+
+  const S=total(res.list),cols=k=>[[k,'',1.4],['Đơn đặt','n'],['Hoàn thành','n'],['Hủy','n'],['Tỷ lệ hủy','n'],['Hàng khách trả','n',1.2],['Doanh thu','n',1.4],['Trung bình 1 đơn','n']],row=(n,s)=>[esc(n),num(s.orders),num(s.done),num(s.cancel),pct(s.cancel,s.orders),money(0-s.retVal),vnd(L.doanhThu(s)),s.done?vnd(L.doanhThu(s)/s.done):'—'];
+  return kpis([['Doanh thu',vnd(L.doanhThu(S)),'Đã trừ voucher của shop và hàng khách trả'],['Đơn đặt',num(S.orders),S.open?num(S.open)+' đơn chưa xong':'Tất cả đã xong'],['Đơn hoàn thành',num(S.done),num(S.units)+' sản phẩm'],['Tỷ lệ hủy',pct(S.cancel,S.orders),num(S.cancel)+' đơn']])+
+   h3('Cách tính doanh thu')+table([['Khoản','',1.5],['Số tiền','n',1.2],['Ghi chú','',2]],[['Tiền hàng đơn hoàn thành',vnd(S.rev),num(S.done)+' đơn, giá bán trừ voucher của shop'],['Hàng khách trả',money(0-S.retVal),num(S.retOrders)+' đơn, '+num(S.retUnits)+' sản phẩm. Shopee vẫn ghi các đơn này là Hoàn thành'],sumRow(['Doanh thu',vnd(L.doanhThu(S)),'Chưa trừ phí sàn'])])+
    h3('Theo shop')+table(cols('Shop'),[...byShop().map(x=>row(x.name,total(x.list))),sumRow(row('Tổng',S))])+(res.months.length>1?h3('Theo tháng','Tính theo ngày khách đặt đơn.')+table(cols('Tháng'),byMonth().map(x=>row(x.name,total(x.list)))):'');
  }
  function vSp(){
-  const all=products().filter(p=>p.sl>0).sort((a,b)=>b.rev-a.rev),l=found(all),rev=all.reduce((s,p)=>s+p.rev,0);
-  return h3('Sản phẩm bán được',num(all.length)+' phân loại, xếp theo doanh thu đơn hoàn thành.')+search+'</div>'+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng bán','n'],['Doanh thu','n',1.2],['Tỷ trọng','n'],['Khách trả lại','n']],l.slice(0,limit).map(p=>[maCell(p),spCell(p),num(p.sl),vnd(p.rev),pct(p.rev,rev),num(p.tra)]))+more(l);
+  const all=products().filter(p=>p.sl>0).sort((a,b)=>L.doanhThu(b)-L.doanhThu(a)),l=found(all),rev=all.reduce((s,p)=>s+L.doanhThu(p),0);
+  return h3('Sản phẩm bán được',num(all.length)+' phân loại, xếp theo doanh thu đã trừ hàng khách trả.')+search+'</div>'+table([['Mã SKU','',1.35],['Sản phẩm','',2.6],['Số lượng bán','n'],['Doanh thu','n',1.2],['Tỷ trọng','n'],['Khách trả lại','n']],l.slice(0,limit).map(p=>[maCell(p),spCell(p),num(p.sl),vnd(L.doanhThu(p)),pct(L.doanhThu(p),rev),num(p.tra)]))+more(l);
  }
  function vHuy(){
   const S=total(res.list),r=new Map();for(const a of res.list)for(const [k,v]of a.reasons){const x=r.get(k)||{n:0,val:0};x.n+=v.n;x.val+=v.val;r.set(k,x);}
@@ -31373,9 +31376,9 @@ const BaoCaoDon=(()=>{
  }
  function xlsx(){
   const wb=XLSX.utils.book_new(),put=(n,rows)=>rows.length&&XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),n),R=Math.round,open=authed()&&res.full;
-  put('Shop theo thang',res.list.map(a=>{const S=a.S,o={'Shop':a.shop,'Tháng':a.month,'Đơn đặt':S.orders,'Hoàn thành':S.done,'Hủy':S.cancel,'Chưa xong':S.open,'Sản phẩm bán':S.units,'Doanh thu':R(S.rev),'Giá trị đơn hủy':R(S.cancelVal),'Đơn trả hàng':S.retOrders,'Giá trị hàng trả':R(S.retVal)};
+  put('Shop theo thang',res.list.map(a=>{const S=a.S,o={'Shop':a.shop,'Tháng':a.month,'Đơn đặt':S.orders,'Hoàn thành':S.done,'Hủy':S.cancel,'Chưa xong':S.open,'Sản phẩm bán':S.units,'Tiền hàng đơn hoàn thành':R(S.rev),'Giá trị đơn hủy':R(S.cancelVal),'Đơn trả hàng':S.retOrders,'Giá trị hàng trả':R(S.retVal),'Doanh thu':R(L.doanhThu(S))};
    if(open&&a.cover==='none')o['Kỳ kế toán']='Chưa có';else if(open){const A=ads(a.month,[a.shopId]),d=A.by[a.shopId];Object.assign(o,{'Tiền về ví':R(S.wallet),'Giá vốn':R(S.cost),'Mất ở đơn hủy':R(S.cancelNet-S.lostCost),'Lãi trước ads':R(L.gross(S)),'Ads gồm VAT':d==null?'Chưa có':R(d),'Lãi thực':d==null?'':R(L.gross(S)-d),'Đơn thiếu giá vốn':S.noCostN,'Đơn chưa thấy tiền về':S.unpaidN,'Kỳ kế toán':a.cover==='full'?'Đủ':'Còn thiếu ngày','Ghi chú ads':A.gaps.join(', ')});}return o;}).concat(open&&Math.abs(adsAll().rest)>=1000?[{'Shop':'Ads chưa chia được theo shop','Ads gồm VAT':R(adsAll().rest),'Lãi thực':-R(adsAll().rest)}]:[]));
-  put('San pham',products().sort((a,b)=>b.rev-a.rev).map(p=>({'Mã SKU':maText(p),'Sản phẩm':p.name,'Phân loại':p.vari,'Số lượng bán':p.sl,'Doanh thu':R(p.rev),'Số lượng hủy':p.huy,'Số lượng trả':p.tra,...(open?{'SL tính lãi':p.lsl,'Tiền về ví':R(p.wallet),'Giá vốn':R(p.cost),'Lãi trước ads':R(p.wallet-p.cost)}:{})})));
+  put('San pham',products().sort((a,b)=>L.doanhThu(b)-L.doanhThu(a)).map(p=>({'Mã SKU':maText(p),'Sản phẩm':p.name,'Phân loại':p.vari,'Số lượng bán':p.sl,'Doanh thu':R(L.doanhThu(p)),'Số lượng hủy':p.huy,'Số lượng trả':p.tra,'Giá trị hàng trả':R(p.traVal),...(open?{'SL tính lãi':p.lsl,'Tiền về ví':R(p.wallet),'Giá vốn':R(p.cost),'Lãi trước ads':R(p.wallet-p.cost)}:{})})));
   if(open){put('Don lo',res.list.flatMap(a=>a.loss.map(x=>({'Shop':a.shop,'Mã đơn':x[0],'Ngày đặt':x[1],'Hàng':x[6],'Tiền hàng':R(x[2]),'Tiền về ví':R(x[3]),'Giá vốn':R(x[4]),'Lãi':R(x[5])}))));
    put('Ma thieu gia von',res.list.flatMap(a=>[...a.missing.values()].map(m=>({'Shop':a.shop,'Tháng':a.month,'Mã SKU':m.code,'Sản phẩm':m.name,'Phân loại':m.vari,'Lý do':m.why,'Số lượng':m.sl,'Tiền hàng':R(m.val),'Số đơn':m.orders.size}))));
    put('Don chua ve tien',res.list.flatMap(a=>a.unpaid.map(u=>({'Shop':a.shop,'Mã đơn':u[0],'Ngày đặt':u[1],'Ngày hoàn thành':u[2],'Tiền hàng':R(u[3])}))));}
